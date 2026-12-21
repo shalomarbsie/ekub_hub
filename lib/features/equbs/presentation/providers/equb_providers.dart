@@ -1,9 +1,12 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../auth/presentation/providers/auth_session_provider.dart';
 import '../../../auth/presentation/providers/session_provider.dart';
 import '../../../contributions/domain/contribution_record.dart'
     as contributions;
 import '../../../contributions/presentation/contribution_providers.dart';
+import '../../data/firestore_equb_repository.dart';
 import '../../data/in_memory_equb_repository.dart';
 import '../../domain/cycle_period.dart';
 import '../../domain/equb_group.dart';
@@ -14,6 +17,9 @@ import '../../domain/membership.dart';
 typedef EqubRoundKey = ({String equbId, String roundId});
 
 final equbRepositoryProvider = Provider<EqubRepository>((ref) {
+  if (ref.watch(firebaseAuthEnabledProvider)) {
+    return FirestoreEqubRepository(FirebaseFirestore.instance);
+  }
   return InMemoryEqubRepository();
 });
 
@@ -51,11 +57,50 @@ class EqubGroupsController extends Notifier<List<EqubGroup>> {
     state = ref.read(equbRepositoryProvider).allEqubs();
     return created;
   }
+
+  Future<EqubGroup> createEqubAsync({
+    required String title,
+    required int contributionAmount,
+    required EqubFrequency frequency,
+    required int memberLimit,
+    required String organizerId,
+    required DateTime startDate,
+    String? description,
+    String? organizerDisplayName,
+  }) async {
+    final created = await ref
+        .read(equbRepositoryProvider)
+        .createEqubAsync(
+          title: title,
+          contributionAmount: contributionAmount,
+          frequency: frequency,
+          memberLimit: memberLimit,
+          organizerId: organizerId,
+          startDate: startDate,
+          description: description,
+          organizerDisplayName: organizerDisplayName,
+        );
+    state = ref.read(equbRepositoryProvider).allEqubs();
+    return created;
+  }
 }
 
+final dashboardEqubsAsyncProvider = StreamProvider<List<EqubGroup>>((ref) {
+  final user = ref.watch(activeUserProvider);
+  if (user == null) {
+    return Stream.value(const <EqubGroup>[]);
+  }
+  return ref.watch(equbRepositoryProvider).watchUserEqubs(user.id);
+}, retry: (_, _) => null);
+
 final dashboardEqubsProvider = Provider<List<EqubGroup>>((ref) {
+  final streamGroups = ref.watch(dashboardEqubsAsyncProvider).asData?.value;
+  if (streamGroups != null) {
+    return streamGroups;
+  }
+
   final allGroups = ref.watch(equbGroupsProvider);
-  final user = ref.watch(sessionProvider);
+  final user = ref.watch(activeUserProvider);
   if (user == null) {
     return const [];
   }
@@ -69,7 +114,29 @@ final dashboardEqubsProvider = Provider<List<EqubGroup>>((ref) {
       .toList(growable: false);
 });
 
+final equbStreamProvider = StreamProvider.family<EqubGroup?, String>((
+  ref,
+  equbId,
+) {
+  return ref.watch(equbRepositoryProvider).watchEqub(equbId);
+}, retry: (_, _) => null);
+
+final equbMembershipsStreamProvider =
+    StreamProvider.family<List<Membership>, String>((ref, equbId) {
+      return ref.watch(equbRepositoryProvider).watchMemberships(equbId);
+    }, retry: (_, _) => null);
+
+final equbRoundsStreamProvider =
+    StreamProvider.family<List<CyclePeriod>, String>((ref, equbId) {
+      return ref.watch(equbRepositoryProvider).watchRounds(equbId);
+    }, retry: (_, _) => null);
+
 final equbProvider = Provider.family<EqubGroup?, String>((ref, equbId) {
+  final streamed = ref.watch(equbStreamProvider(equbId)).asData?.value;
+  if (streamed != null) {
+    return streamed;
+  }
+
   final groups = ref.watch(equbGroupsProvider);
   for (final group in groups) {
     if (group.id == equbId) {
@@ -83,6 +150,10 @@ final membershipsForEqubProvider = Provider.family<List<Membership>, String>((
   ref,
   equbId,
 ) {
+  final streamed = ref.watch(equbMembershipsStreamProvider(equbId)).asData?.value;
+  if (streamed != null) {
+    return streamed;
+  }
   ref.watch(equbGroupsProvider);
   return ref.watch(equbRepositoryProvider).membershipsForEqub(equbId);
 });
@@ -91,7 +162,7 @@ final currentMembershipProvider = Provider.family<Membership?, String>((
   ref,
   equbId,
 ) {
-  final user = ref.watch(sessionProvider);
+  final user = ref.watch(activeUserProvider);
   if (user == null) {
     return null;
   }
@@ -109,8 +180,12 @@ final activeRoundProvider = Provider.family<CyclePeriod?, String>((
   ref,
   equbId,
 ) {
-  ref.watch(equbGroupsProvider);
-  final rounds = ref.watch(equbRepositoryProvider).roundsForEqub(equbId);
+  final rounds =
+      ref.watch(equbRoundsStreamProvider(equbId)).asData?.value ??
+      (() {
+        ref.watch(equbGroupsProvider);
+        return ref.watch(equbRepositoryProvider).roundsForEqub(equbId);
+      })();
   for (final round in rounds) {
     if (round.status == CyclePeriodStatus.open) {
       return round;
@@ -120,8 +195,12 @@ final activeRoundProvider = Provider.family<CyclePeriod?, String>((
 });
 
 final roundProvider = Provider.family<CyclePeriod?, EqubRoundKey>((ref, key) {
-  ref.watch(equbGroupsProvider);
-  final rounds = ref.watch(equbRepositoryProvider).roundsForEqub(key.equbId);
+  final rounds =
+      ref.watch(equbRoundsStreamProvider(key.equbId)).asData?.value ??
+      (() {
+        ref.watch(equbGroupsProvider);
+        return ref.watch(equbRepositoryProvider).roundsForEqub(key.equbId);
+      })();
   for (final round in rounds) {
     if (round.id == key.roundId) {
       return round;
@@ -134,8 +213,12 @@ final latestCompletedRoundProvider = Provider.family<CyclePeriod?, String>((
   ref,
   equbId,
 ) {
-  ref.watch(equbGroupsProvider);
-  final rounds = ref.watch(equbRepositoryProvider).roundsForEqub(equbId);
+  final rounds =
+      ref.watch(equbRoundsStreamProvider(equbId)).asData?.value ??
+      (() {
+        ref.watch(equbGroupsProvider);
+        return ref.watch(equbRepositoryProvider).roundsForEqub(equbId);
+      })();
   CyclePeriod? latest;
 
   for (final round in rounds) {
@@ -159,7 +242,7 @@ final equbRosterProvider = Provider.family<List<EqubRosterEntry>, String>((
   final roundRecords = targetRound == null
       ? const <contributions.ContributionRecord>[]
       : ref.watch(
-          contributionsForRoundProvider((
+          contributionStatusesForRoundProvider((
             equbId: equbId,
             roundId: targetRound.id,
           )),
@@ -167,6 +250,7 @@ final equbRosterProvider = Provider.family<List<EqubRosterEntry>, String>((
   final recordByMemberId = {
     for (final record in roundRecords) record.memberId: record,
   };
+  final equbRepository = ref.watch(equbRepositoryProvider);
   final accountRepository = ref.watch(accountRepositoryProvider);
 
   return memberships
@@ -178,12 +262,15 @@ final equbRosterProvider = Provider.family<List<EqubRosterEntry>, String>((
             ? ContributionStatus.paid
             : ContributionStatus.pending;
 
+        final displayName =
+            equbRepository.memberDisplayName(equbId, membership.userId) ??
+            accountRepository.findById(membership.userId)?.fullName ??
+            membership.userId;
+
         return EqubRosterEntry(
           membershipId: membership.id,
           userId: membership.userId,
-          displayName:
-              accountRepository.findById(membership.userId)?.fullName ??
-              membership.userId,
+          displayName: displayName,
           role: membership.role,
           contributionStatus: status,
         );

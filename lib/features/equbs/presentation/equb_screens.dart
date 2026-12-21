@@ -12,7 +12,7 @@ class DashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final groups = ref.watch(dashboardEqubsProvider);
+    final asyncGroups = ref.watch(dashboardEqubsAsyncProvider);
     final theme = Theme.of(context);
 
     return ListView(
@@ -20,25 +20,51 @@ class DashboardScreen extends ConsumerWidget {
       children: [
         Text('Dashboard', style: theme.textTheme.headlineSmall),
         const SizedBox(height: 12),
-        if (groups.isEmpty)
-          const Card(child: ListTile(title: Text('No Equbs yet'))),
-        for (final group in groups)
-          Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: ListTile(
-              title: Text(group.title),
-              subtitle: Text(
-                '${group.contributionAmount} ETB • '
-                '${_frequencyLabel(group.frequency)} • '
-                '${group.memberLimit} members max',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.pushNamed(
-                'equbDetails',
-                pathParameters: {'equbId': group.id},
+        ...asyncGroups.when(
+          loading: () => const [
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          ],
+          error: (error, _) => [
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.error_outline),
+                title: const Text('Could not load Equbs'),
+                subtitle: Text('$error'),
+                trailing: TextButton(
+                  onPressed: () => ref.invalidate(dashboardEqubsAsyncProvider),
+                  child: const Text('Retry'),
+                ),
               ),
             ),
-          ),
+          ],
+          data: (groups) {
+            if (groups.isEmpty) {
+              return const [Card(child: ListTile(title: Text('No Equbs yet')))];
+            }
+            return [
+              for (final group in groups)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: ListTile(
+                    title: Text(group.title),
+                    subtitle: Text(
+                      '${group.contributionAmount} ETB • '
+                      '${_frequencyLabel(group.frequency)} • '
+                      '${group.memberLimit} members max',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.pushNamed(
+                      'equbDetails',
+                      pathParameters: {'equbId': group.id},
+                    ),
+                  ),
+                ),
+            ];
+          },
+        ),
       ],
     );
   }
@@ -52,7 +78,8 @@ class EqubDetailsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final group = ref.watch(equbProvider(equbId));
+    final asyncGroup = ref.watch(equbStreamProvider(equbId));
+    final asyncMemberships = ref.watch(equbMembershipsStreamProvider(equbId));
     final membership = ref.watch(currentMembershipProvider(equbId));
     final isActiveMember = membership?.status == MembershipStatus.active;
     final canReview =
@@ -82,73 +109,122 @@ class EqubDetailsScreen extends ConsumerWidget {
           const SizedBox(height: 4),
           Text('Equb ID: $equbId', style: theme.textTheme.bodySmall),
           const SizedBox(height: 12),
-          if (group == null)
-            const Card(child: ListTile(title: Text('Equb group not found.')))
-          else ...[
-            _GroupInfoCard(
-              group: group,
-              activeMemberCount: roster.length,
-              roundSummary: activeRound != null
-                  ? 'Round ${activeRound.periodNumber} • Open'
-                  : completedRound != null
-                  ? 'Round ${completedRound.periodNumber} • Completed'
-                  : null,
-            ),
-            const SizedBox(height: 12),
-            if (aiSummary != null) ...[
-              _AiSummaryCard(summary: aiSummary),
-              const SizedBox(height: 12),
+          ...asyncGroup.when(
+            loading: () => const [
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Center(child: CircularProgressIndicator()),
+              ),
             ],
-            if (isActiveMember &&
-                (activeRoundId != null || payoutRoundId != null)) ...[
+            error: (error, _) => [
               Card(
-                child: Column(
-                  children: [
-                    if (isActiveMember && activeRoundId != null)
-                      ListTile(
-                        dense: true,
-                        title: const Text('Contribution Submission'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () =>
-                            openRoundScreen('submitContribution', activeRoundId),
-                      ),
-                    if (canReview && activeRoundId != null)
-                      ListTile(
-                        dense: true,
-                        title: const Text('Contribution Review'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () =>
-                            openRoundScreen('reviewContributions', activeRoundId),
-                      ),
-                    if (isActiveMember && payoutRoundId != null)
-                      ListTile(
-                        dense: true,
-                        title: const Text('Payout & Draw'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () =>
-                            openRoundScreen('payoutDraw', payoutRoundId),
-                      ),
-                  ],
+                child: ListTile(
+                  leading: const Icon(Icons.error_outline),
+                  title: const Text('Could not load Equb details'),
+                  subtitle: Text('$error'),
+                  trailing: TextButton(
+                    onPressed: () => ref.invalidate(equbStreamProvider(equbId)),
+                    child: const Text('Retry'),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
             ],
-            Text('Member Roster', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            if (roster.isEmpty)
-              const Card(child: ListTile(title: Text('No active members yet.')))
-            else
-              Card(
-                child: Column(
-                  children: [
-                    for (var i = 0; i < roster.length; i++) ...[
-                      if (i > 0) const Divider(height: 1),
-                      _RosterTile(entry: roster[i]),
-                    ],
-                  ],
+            data: (group) {
+              if (group == null) {
+                return const [
+                  Card(child: ListTile(title: Text('Equb group not found.'))),
+                ];
+              }
+              return [
+                _GroupInfoCard(
+                  group: group,
+                  activeMemberCount: roster.length,
+                  roundSummary: activeRound != null
+                      ? 'Round ${activeRound.periodNumber} • Open'
+                      : completedRound != null
+                      ? 'Round ${completedRound.periodNumber} • Completed'
+                      : null,
                 ),
-              ),
-          ],
+                const SizedBox(height: 12),
+                if (aiSummary != null) ...[
+                  _AiSummaryCard(summary: aiSummary),
+                  const SizedBox(height: 12),
+                ],
+                if (isActiveMember &&
+                    (activeRoundId != null || payoutRoundId != null)) ...[
+                  Card(
+                    child: Column(
+                      children: [
+                        if (isActiveMember && activeRoundId != null)
+                          ListTile(
+                            dense: true,
+                            title: const Text('Contribution Submission'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => openRoundScreen(
+                              'submitContribution',
+                              activeRoundId,
+                            ),
+                          ),
+                        if (canReview && activeRoundId != null)
+                          ListTile(
+                            dense: true,
+                            title: const Text('Contribution Review'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => openRoundScreen(
+                              'reviewContributions',
+                              activeRoundId,
+                            ),
+                          ),
+                        if (isActiveMember && payoutRoundId != null)
+                          ListTile(
+                            dense: true,
+                            title: const Text('Payout & Draw'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () =>
+                                openRoundScreen('payoutDraw', payoutRoundId),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                Text('Member Roster', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                asyncMemberships.when(
+                  loading: () => const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  ),
+                  error: (error, _) => Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.error_outline),
+                      title: const Text('Could not load member roster'),
+                      subtitle: Text('$error'),
+                    ),
+                  ),
+                  data: (_) {
+                    if (roster.isEmpty) {
+                      return const Card(
+                        child: ListTile(title: Text('No active members yet.')),
+                      );
+                    }
+                    return Card(
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < roster.length; i++) ...[
+                            if (i > 0) const Divider(height: 1),
+                            _RosterTile(entry: roster[i]),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ];
+            },
+          ),
         ],
       ),
     );

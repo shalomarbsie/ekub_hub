@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../auth/presentation/providers/session_provider.dart';
+import '../../auth/presentation/providers/auth_session_provider.dart';
 import '../domain/equb_group.dart';
 import 'providers/equb_providers.dart';
 
@@ -22,6 +22,7 @@ class _CreateEqubScreenState extends ConsumerState<CreateEqubScreen> {
 
   EqubFrequency _frequency = EqubFrequency.weekly;
   late DateTime _startDate;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -87,12 +88,12 @@ class _CreateEqubScreenState extends ConsumerState<CreateEqubScreen> {
     });
   }
 
-  void _submit() {
-    if (!_formKey.currentState!.validate()) {
+  Future<void> _submit() async {
+    if (_submitting || !_formKey.currentState!.validate()) {
       return;
     }
 
-    final user = ref.read(sessionProvider);
+    final user = ref.read(activeUserProvider);
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Sign in to create an Equb.')),
@@ -100,22 +101,36 @@ class _CreateEqubScreenState extends ConsumerState<CreateEqubScreen> {
       return;
     }
 
-    ref
-        .read(equbGroupsProvider.notifier)
-        .createEqub(
-          title: _nameController.text,
-          contributionAmount: int.parse(_amountController.text.trim()),
-          frequency: _frequency,
-          memberLimit: int.parse(_maxMembersController.text.trim()),
-          organizerId: user.id,
-          startDate: DateTime.utc(
-            _startDate.year,
-            _startDate.month,
-            _startDate.day,
-          ),
-        );
+    setState(() => _submitting = true);
+    try {
+      await ref
+          .read(equbGroupsProvider.notifier)
+          .createEqubAsync(
+            title: _nameController.text,
+            contributionAmount: int.parse(_amountController.text.trim()),
+            frequency: _frequency,
+            memberLimit: int.parse(_maxMembersController.text.trim()),
+            organizerId: user.id,
+            organizerDisplayName: user.fullName,
+            startDate: DateTime.utc(
+              _startDate.year,
+              _startDate.month,
+              _startDate.day,
+            ),
+          );
 
-    context.goNamed('dashboard');
+      if (!mounted) return;
+      context.goNamed('dashboard');
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not create Equb: $error')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _submitting = false);
+      }
+    }
   }
 
   @override
@@ -188,8 +203,8 @@ class _CreateEqubScreenState extends ConsumerState<CreateEqubScreen> {
           ),
           const SizedBox(height: 20),
           FilledButton(
-            onPressed: _submit,
-            child: const Text('Create Equb'),
+            onPressed: _submitting ? null : _submit,
+            child: Text(_submitting ? 'Creating...' : 'Create Equb'),
           ),
         ],
       ),
