@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../core/demo/demo_ids.dart';
 import '../domain/cycle_period.dart';
 import '../domain/equb_group.dart';
@@ -6,6 +8,7 @@ import '../domain/equb_roster_entry.dart';
 import '../domain/membership.dart';
 
 class InMemoryEqubRepository implements EqubRepository {
+  final _changes = StreamController<void>.broadcast();
   final Map<String, EqubGroup> _equbs = {
     DemoIds.merchantEqubId: EqubGroup(
       id: DemoIds.merchantEqubId,
@@ -111,6 +114,53 @@ class InMemoryEqubRepository implements EqubRepository {
   @override
   void addMembership(Membership membership) {
     _memberships.add(membership);
+    _changes.add(null);
+  }
+
+  @override
+  String? memberDisplayName(String equbId, String userId) => null;
+
+  @override
+  Stream<List<EqubGroup>> watchUserEqubs(String userId) async* {
+    List<EqubGroup> current() => allEqubs()
+        .where(
+          (group) => _memberships.any(
+            (m) =>
+                m.equbId == group.id &&
+                m.userId == userId &&
+                m.status == MembershipStatus.active,
+          ),
+        )
+        .toList(growable: false);
+
+    yield current();
+    await for (final _ in _changes.stream) {
+      yield current();
+    }
+  }
+
+  @override
+  Stream<EqubGroup?> watchEqub(String equbId) async* {
+    yield findEqub(equbId);
+    await for (final _ in _changes.stream) {
+      yield findEqub(equbId);
+    }
+  }
+
+  @override
+  Stream<List<Membership>> watchMemberships(String equbId) async* {
+    yield membershipsForEqub(equbId);
+    await for (final _ in _changes.stream) {
+      yield membershipsForEqub(equbId);
+    }
+  }
+
+  @override
+  Stream<List<CyclePeriod>> watchRounds(String equbId) async* {
+    yield roundsForEqub(equbId);
+    await for (final _ in _changes.stream) {
+      yield roundsForEqub(equbId);
+    }
   }
 
   @override
@@ -184,6 +234,29 @@ class InMemoryEqubRepository implements EqubRepository {
       organizerMembershipId: ContributionStatus.pending,
     };
 
+    _changes.add(null);
     return group;
+  }
+
+  @override
+  Future<EqubGroup> createEqubAsync({
+    required String title,
+    required int contributionAmount,
+    required EqubFrequency frequency,
+    required int memberLimit,
+    required String organizerId,
+    required DateTime startDate,
+    String? description,
+    String? organizerDisplayName,
+  }) async {
+    return createEqub(
+      title: title,
+      contributionAmount: contributionAmount,
+      frequency: frequency,
+      memberLimit: memberLimit,
+      organizerId: organizerId,
+      startDate: startDate,
+      description: description,
+    );
   }
 }

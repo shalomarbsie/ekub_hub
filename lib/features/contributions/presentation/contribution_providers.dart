@@ -1,16 +1,22 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/presentation/providers/auth_session_provider.dart';
 import '../../auth/presentation/providers/session_provider.dart';
 import '../../equbs/domain/cycle_period.dart';
 import '../../equbs/domain/membership.dart';
 import '../../equbs/presentation/providers/equb_providers.dart';
+import '../data/firestore_contribution_repository.dart';
 import '../data/in_memory_contribution_repository.dart';
 import '../domain/contribution_record.dart';
 import '../domain/contribution_repository.dart';
 
-final contributionRepositoryProvider = Provider<ContributionRepository>(
-  (ref) => InMemoryContributionRepository(),
-);
+final contributionRepositoryProvider = Provider<ContributionRepository>((ref) {
+  if (ref.watch(firebaseAuthEnabledProvider)) {
+    return FirestoreContributionRepository(FirebaseFirestore.instance);
+  }
+  return InMemoryContributionRepository();
+});
 
 class ContributionsNotifier extends Notifier<List<ContributionRecord>> {
   @override
@@ -51,6 +57,38 @@ class ContributionsNotifier extends Notifier<List<ContributionRecord>> {
     return created;
   }
 
+  Future<ContributionRecord> submitContributionForCurrentUserAsync({
+    required String equbId,
+    required String roundId,
+    required double declaredAmount,
+    String? note,
+  }) async {
+    final membership = ref.read(currentMembershipProvider(equbId));
+    if (membership == null || membership.status != MembershipStatus.active) {
+      throw const ContributionValidationException(
+        'An active membership in this Equb is required to submit.',
+      );
+    }
+
+    final round = ref.read(roundProvider((equbId: equbId, roundId: roundId)));
+    if (round == null || round.status != CyclePeriodStatus.open) {
+      throw const ContributionValidationException(
+        'Contributions can only be submitted for an open round.',
+      );
+    }
+
+    final repository = ref.read(contributionRepositoryProvider);
+    final created = await repository.submitContributionAsync(
+      equbId: equbId,
+      cyclePeriodId: round.id,
+      memberId: membership.id,
+      declaredAmount: declaredAmount,
+      note: note,
+    );
+    state = repository.getAllContributions();
+    return created;
+  }
+
   ContributionRecord approveContribution({
     required String equbId,
     required String contributionId,
@@ -58,6 +96,21 @@ class ContributionsNotifier extends Notifier<List<ContributionRecord>> {
     final reviewerId = _requireOrganizerForContribution(equbId, contributionId);
     final repository = ref.read(contributionRepositoryProvider);
     final updated = repository.approveContribution(
+      contributionId: contributionId,
+      reviewerId: reviewerId,
+    );
+    state = repository.getAllContributions();
+    return updated;
+  }
+
+  Future<ContributionRecord> approveContributionAsync({
+    required String equbId,
+    required String contributionId,
+  }) async {
+    final reviewerId = _requireOrganizerForContribution(equbId, contributionId);
+    final repository = ref.read(contributionRepositoryProvider);
+    final updated = await repository.approveContributionAsync(
+      equbId: equbId,
       contributionId: contributionId,
       reviewerId: reviewerId,
     );
@@ -81,8 +134,25 @@ class ContributionsNotifier extends Notifier<List<ContributionRecord>> {
     return updated;
   }
 
+  Future<ContributionRecord> rejectContributionAsync({
+    required String equbId,
+    required String contributionId,
+    required String reason,
+  }) async {
+    final reviewerId = _requireOrganizerForContribution(equbId, contributionId);
+    final repository = ref.read(contributionRepositoryProvider);
+    final updated = await repository.rejectContributionAsync(
+      equbId: equbId,
+      contributionId: contributionId,
+      reviewerId: reviewerId,
+      reason: reason,
+    );
+    state = repository.getAllContributions();
+    return updated;
+  }
+
   String _requireOrganizerForContribution(String equbId, String contributionId) {
-    final user = ref.read(sessionProvider);
+    final user = ref.read(activeUserProvider);
     final membership = ref.read(currentMembershipProvider(equbId));
     if (user == null ||
         membership == null ||
@@ -110,8 +180,26 @@ final contributionsProvider =
       ContributionsNotifier.new,
     );
 
+final roundContributionsStreamProvider =
+    StreamProvider.family<List<ContributionRecord>, EqubRoundKey>((ref, key) {
+      return ref
+          .watch(contributionRepositoryProvider)
+          .watchContributionsForRound(
+            equbId: key.equbId,
+            cyclePeriodId: key.roundId,
+          );
+    });
+
 final contributionsForRoundProvider =
     Provider.family<List<ContributionRecord>, EqubRoundKey>((ref, key) {
+      final streamed = ref
+          .watch(roundContributionsStreamProvider(key))
+          .asData
+          ?.value;
+      if (streamed != null) {
+        return streamed;
+      }
+
       final all = ref.watch(contributionsProvider);
       return all
           .where(
@@ -137,11 +225,32 @@ final memberRoundContributionProvider =
       return null;
     });
 
+final memberEqubRoundContributionProvider =
+    Provider.family<
+      ContributionRecord?,
+      ({String equbId, String roundId, String memberId})
+    >((ref, params) {
+      final records = ref.watch(
+        contributionsForRoundProvider((
+          equbId: params.equbId,
+          roundId: params.roundId,
+        )),
+      );
+      for (final record in records) {
+        if (record.memberId == params.memberId) {
+          return record;
+        }
+      }
+      return null;
+    });
+
 final openRoundsForEqubProvider = Provider.family<List<CyclePeriod>, String>((
   ref,
   equbId,
 ) {
-  final rounds = ref.watch(equbRepositoryProvider).roundsForEqub(equbId);
+  final rounds =
+      ref.watch(equbRoundsStreamProvider(equbId)).asData?.value ??
+      ref.watch(equbRepositoryProvider).roundsForEqub(equbId);
   return rounds
       .where((round) => round.status == CyclePeriodStatus.open)
       .toList(growable: false);
@@ -151,6 +260,7 @@ final roundRosterStatusProvider =
     Provider.family<RoundRosterStatus, EqubRoundKey>((ref, key) {
       final memberships = ref.watch(membershipsForEqubProvider(key.equbId));
       final records = ref.watch(contributionsForRoundProvider(key));
+      final equbRepository = ref.watch(equbRepositoryProvider);
       final accountRepository = ref.watch(accountRepositoryProvider);
 
       final recordByMemberId = {
@@ -163,9 +273,16 @@ final roundRosterStatusProvider =
       final entries = activeMemberships
           .map((membership) {
             final user = accountRepository.findById(membership.userId);
+            final displayName =
+                equbRepository.memberDisplayName(
+                  key.equbId,
+                  membership.userId,
+                ) ??
+                user?.fullName ??
+                membership.userId;
             return ContributionRosterEntry(
               membership: membership,
-              memberName: user?.fullName ?? membership.userId,
+              memberName: displayName,
               record: recordByMemberId[membership.id],
             );
           })

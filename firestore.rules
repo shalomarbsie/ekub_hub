@@ -2,9 +2,36 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function equbDoc(equbId) {
+      return get(/databases/$(database)/documents/equbs/$(equbId));
+    }
+
+    function equbAfter(equbId) {
+      return getAfter(/databases/$(database)/documents/equbs/$(equbId));
+    }
+
+    function membershipPath(equbId, uid) {
+      return /databases/$(database)/documents/equbs/$(equbId)/memberships/$(uid);
+    }
+
+    function isActiveMember(equbId) {
+      return isSignedIn()
+        && exists(membershipPath(equbId, request.auth.uid))
+        && get(membershipPath(equbId, request.auth.uid)).data.status == 'active';
+    }
+
+    function isOrganizer(equbId) {
+      return isActiveMember(equbId)
+        && get(membershipPath(equbId, request.auth.uid)).data.role == 'organizer';
+    }
+
     match /users/{uid} {
       function isOwner() {
-        return request.auth != null && request.auth.uid == uid;
+        return isSignedIn() && request.auth.uid == uid;
       }
 
       function validProfile() {
@@ -26,6 +53,102 @@ service cloud.firestore {
       allow update: if isOwner()
         && validProfile()
         && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /equbs/{equbId} {
+      allow read: if isSignedIn()
+        && (request.auth.uid in resource.data.memberUids || isActiveMember(equbId));
+
+      allow create: if isSignedIn()
+        && request.resource.data.organizerId == request.auth.uid
+        && request.resource.data.memberUids is list
+        && request.auth.uid in request.resource.data.memberUids
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.contributionAmount is int
+        && request.resource.data.contributionAmount > 0
+        && request.resource.data.memberLimit is int
+        && request.resource.data.memberLimit >= 2;
+
+      allow update: if isOrganizer(equbId);
+      allow delete: if false;
+
+      match /memberships/{uid} {
+        allow read: if isSignedIn()
+          && (request.auth.uid == uid || isActiveMember(equbId));
+
+        allow create: if isSignedIn() && (
+          (request.auth.uid == uid
+            && request.resource.data.userId == request.auth.uid
+            && request.resource.data.role == 'organizer'
+            && request.resource.data.status == 'active'
+            && equbAfter(equbId).data.organizerId == request.auth.uid)
+          || isOrganizer(equbId)
+        );
+
+        allow update: if isOrganizer(equbId);
+        allow delete: if false;
+      }
+
+      match /rounds/{roundId} {
+        allow read: if isActiveMember(equbId);
+
+        allow create: if isSignedIn() && (
+          isOrganizer(equbId)
+          || equbAfter(equbId).data.organizerId == request.auth.uid
+        );
+
+        allow update: if isOrganizer(equbId);
+        allow delete: if false;
+      }
+
+      match /contributions/{contributionId} {
+        function validPendingDeclaration() {
+          let data = request.resource.data;
+          return data.equbId == equbId
+            && data.memberId == request.auth.uid
+            && data.status == 'pending'
+            && data.declaredAmount is number
+            && data.declaredAmount > 0
+            && data.reviewerId == null
+            && data.reviewedAt == null
+            && data.rejectionReason == null
+            && data.submittedAt is timestamp;
+        }
+
+        function validOrganizerReview() {
+          let data = request.resource.data;
+          return resource.data.status == 'pending'
+            && data.equbId == resource.data.equbId
+            && data.cyclePeriodId == resource.data.cyclePeriodId
+            && data.memberId == resource.data.memberId
+            && data.declaredAmount == resource.data.declaredAmount
+            && data.submittedAt == resource.data.submittedAt
+            && data.reviewerId == request.auth.uid
+            && data.reviewedAt is timestamp
+            && (
+              (data.status == 'approved' && data.rejectionReason == null)
+              || (data.status == 'rejected'
+                && data.rejectionReason is string
+                && data.rejectionReason.size() > 0)
+            );
+        }
+
+        allow read: if isActiveMember(equbId);
+
+        allow create: if isActiveMember(equbId) && validPendingDeclaration();
+
+        allow update: if (
+          isActiveMember(equbId)
+          && resource.data.memberId == request.auth.uid
+          && resource.data.status == 'rejected'
+          && validPendingDeclaration()
+        ) || (
+          isOrganizer(equbId) && validOrganizerReview()
+        );
+
+        allow delete: if false;
+      }
     }
 
     match /{document=**} {

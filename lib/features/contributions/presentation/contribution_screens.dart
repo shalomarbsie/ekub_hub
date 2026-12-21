@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../auth/presentation/providers/session_provider.dart';
+import '../../auth/presentation/providers/auth_session_provider.dart';
 import '../../equbs/domain/cycle_period.dart';
 import '../../equbs/domain/membership.dart';
 import '../../equbs/presentation/providers/equb_providers.dart';
@@ -52,7 +52,7 @@ class _ContributionSubmissionScreenState
 
   @override
   Widget build(BuildContext context) {
-    final user = ref.watch(sessionProvider);
+    final user = ref.watch(activeUserProvider);
     final equb = ref.watch(equbProvider(widget.equbId));
     final membership = ref.watch(currentMembershipProvider(widget.equbId));
     final openRounds = ref.watch(openRoundsForEqubProvider(widget.equbId));
@@ -129,7 +129,8 @@ class _ContributionSubmissionScreenState
     }
 
     final existingRecord = ref.watch(
-      memberRoundContributionProvider((
+      memberEqubRoundContributionProvider((
+        equbId: widget.equbId,
         roundId: selectedRound.id,
         memberId: membership.id,
       )),
@@ -284,31 +285,38 @@ class _ContributionSubmissionScreenState
     };
   }
 
-  void _handleSubmit({required String roundId}) {
+  Future<void> _handleSubmit({required String roundId}) async {
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
 
     final amount = double.parse(_amountController.text.trim());
     try {
-      ref
+      await ref
           .read(contributionsProvider.notifier)
-          .submitContributionForCurrentUser(
+          .submitContributionForCurrentUserAsync(
             equbId: widget.equbId,
             roundId: roundId,
             declaredAmount: amount,
             note: _noteController.text,
           );
       _noteController.clear();
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Contribution declaration sent for review.'),
         ),
       );
     } on ContributionValidationException catch (error) {
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not submit: $error')));
     }
   }
 }
@@ -325,7 +333,7 @@ class ContributionReviewScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(sessionProvider);
+    final user = ref.watch(activeUserProvider);
     final equb = ref.watch(equbProvider(equbId));
     final round = ref.watch(roundProvider((equbId: equbId, roundId: roundId)));
     final membership = ref.watch(currentMembershipProvider(equbId));
@@ -762,43 +770,57 @@ class _PendingReviewCardState extends ConsumerState<_PendingReviewCard> {
     );
   }
 
-  void _approve(ContributionRecord record) {
+  Future<void> _approve(ContributionRecord record) async {
     try {
-      ref
+      await ref
           .read(contributionsProvider.notifier)
-          .approveContribution(
+          .approveContributionAsync(
             equbId: widget.equbId,
             contributionId: record.id,
           );
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Approved ${widget.memberName}\'s record.')),
       );
     } on ContributionValidationException catch (error) {
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not approve: $error')));
     }
   }
 
-  void _reject(ContributionRecord record) {
+  Future<void> _reject(ContributionRecord record) async {
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
     try {
-      ref
+      await ref
           .read(contributionsProvider.notifier)
-          .rejectContribution(
+          .rejectContributionAsync(
             equbId: widget.equbId,
             contributionId: record.id,
             reason: _reasonController.text,
           );
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Rejected ${widget.memberName}\'s record.')),
       );
     } on ContributionValidationException catch (error) {
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not reject: $error')));
     }
   }
 }

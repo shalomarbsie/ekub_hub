@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../core/demo/demo_ids.dart';
 import '../domain/contribution_record.dart';
 import '../domain/contribution_repository.dart';
@@ -13,6 +15,7 @@ class InMemoryContributionRepository implements ContributionRepository {
 
   final List<ContributionRecord> _records;
   final DateTime Function() _now;
+  final _changes = StreamController<void>.broadcast();
   int _nextId = 100;
 
   @override
@@ -29,6 +32,23 @@ class InMemoryContributionRepository implements ContributionRepository {
           record.equbId == equbId && record.cyclePeriodId == cyclePeriodId,
     ),
   );
+
+  @override
+  Stream<List<ContributionRecord>> watchContributionsForRound({
+    required String equbId,
+    required String cyclePeriodId,
+  }) async* {
+    yield getContributionsForRound(
+      equbId: equbId,
+      cyclePeriodId: cyclePeriodId,
+    );
+    await for (final _ in _changes.stream) {
+      yield getContributionsForRound(
+        equbId: equbId,
+        cyclePeriodId: cyclePeriodId,
+      );
+    }
+  }
 
   @override
   ContributionRecord? getMemberContribution({
@@ -83,6 +103,7 @@ class InMemoryContributionRepository implements ContributionRepository {
         rejectionReason: null,
       );
       _records[existingIndex] = resubmitted;
+      _changes.add(null);
       return resubmitted;
     }
 
@@ -97,7 +118,25 @@ class InMemoryContributionRepository implements ContributionRepository {
       submittedAt: _now(),
     );
     _records.add(created);
+    _changes.add(null);
     return created;
+  }
+
+  @override
+  Future<ContributionRecord> submitContributionAsync({
+    required String equbId,
+    required String cyclePeriodId,
+    required String memberId,
+    required double declaredAmount,
+    String? note,
+  }) async {
+    return submitContribution(
+      equbId: equbId,
+      cyclePeriodId: cyclePeriodId,
+      memberId: memberId,
+      declaredAmount: declaredAmount,
+      note: note,
+    );
   }
 
   @override
@@ -113,7 +152,20 @@ class InMemoryContributionRepository implements ContributionRepository {
       rejectionReason: null,
     );
     _records[index] = updated;
+    _changes.add(null);
     return updated;
+  }
+
+  @override
+  Future<ContributionRecord> approveContributionAsync({
+    required String equbId,
+    required String contributionId,
+    required String reviewerId,
+  }) async {
+    return approveContribution(
+      contributionId: contributionId,
+      reviewerId: reviewerId,
+    );
   }
 
   @override
@@ -137,7 +189,22 @@ class InMemoryContributionRepository implements ContributionRepository {
       rejectionReason: trimmedReason,
     );
     _records[index] = updated;
+    _changes.add(null);
     return updated;
+  }
+
+  @override
+  Future<ContributionRecord> rejectContributionAsync({
+    required String equbId,
+    required String contributionId,
+    required String reviewerId,
+    required String reason,
+  }) async {
+    return rejectContribution(
+      contributionId: contributionId,
+      reviewerId: reviewerId,
+      reason: reason,
+    );
   }
 
   int _findPendingRecordIndex(String contributionId) {

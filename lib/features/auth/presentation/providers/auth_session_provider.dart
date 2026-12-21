@@ -7,6 +7,7 @@ import '../../data/firestore_profile_repository.dart';
 import '../../domain/auth_repository.dart';
 import '../../domain/profile_repository.dart';
 import '../../domain/user.dart';
+import 'session_provider.dart';
 
 final firebaseAuthEnabledProvider = Provider<bool>((ref) => false);
 
@@ -52,4 +53,11 @@ final authSessionProvider = Provider<AsyncValue<User?>>((ref) {
           return ref.watch(profileByUidProvider(uid));
         },
       );
+});
+
+final activeUserProvider = Provider<User?>((ref) {
+  if (ref.watch(firebaseAuthEnabledProvider)) {
+    return ref.watch(authSessionProvider).asData?.value;
+  }
+  return ref.watch(sessionProvider);
 });

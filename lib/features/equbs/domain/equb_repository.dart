@@ -10,6 +10,12 @@ abstract interface class EqubRepository {
   void addMembership(Membership membership);
   List<CyclePeriod> roundsForEqub(String equbId);
   Map<String, ContributionStatus> contributionStatusesForEqub(String equbId);
+  String? memberDisplayName(String equbId, String userId);
+
+  Stream<List<EqubGroup>> watchUserEqubs(String userId);
+  Stream<EqubGroup?> watchEqub(String equbId);
+  Stream<List<Membership>> watchMemberships(String equbId);
+  Stream<List<CyclePeriod>> watchRounds(String equbId);
 
   EqubGroup createEqub({
     required String title,
@@ -19,5 +25,16 @@ abstract interface class EqubRepository {
     required String organizerId,
     required DateTime startDate,
     String? description,
+  });
+
+  Future<EqubGroup> createEqubAsync({
+    required String title,
+    required int contributionAmount,
+    required EqubFrequency frequency,
+    required int memberLimit,
+    required String organizerId,
+    required DateTime startDate,
+    String? description,
+    String? organizerDisplayName,
   });
 }

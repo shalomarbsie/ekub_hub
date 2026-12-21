@@ -17,6 +17,11 @@ abstract interface class ContributionRepository {
     required String cyclePeriodId,
   });
 
+  Stream<List<ContributionRecord>> watchContributionsForRound({
+    required String equbId,
+    required String cyclePeriodId,
+  });
+
   ContributionRecord? getMemberContribution({
     required String cyclePeriodId,
     required String memberId,
@@ -30,12 +35,33 @@ abstract interface class ContributionRepository {
     String? note,
   });
 
+  Future<ContributionRecord> submitContributionAsync({
+    required String equbId,
+    required String cyclePeriodId,
+    required String memberId,
+    required double declaredAmount,
+    String? note,
+  });
+
   ContributionRecord approveContribution({
     required String contributionId,
     required String reviewerId,
   });
 
+  Future<ContributionRecord> approveContributionAsync({
+    required String equbId,
+    required String contributionId,
+    required String reviewerId,
+  });
+
   ContributionRecord rejectContribution({
+    required String contributionId,
+    required String reviewerId,
+    required String reason,
+  });
+
+  Future<ContributionRecord> rejectContributionAsync({
+    required String equbId,
     required String contributionId,
     required String reviewerId,
     required String reason,
