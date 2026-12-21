@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/providers/session_provider.dart';
+import '../../features/auth/domain/auth_repository.dart';
+import '../../features/auth/presentation/providers/auth_session_provider.dart';
 
 class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.child});
@@ -41,8 +43,21 @@ class AppShell extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.logout),
                 title: const Text('Sign out'),
-                onTap: () {
-                  ref.read(sessionProvider.notifier).signOut();
+                onTap: () async {
+                  if (ref.read(firebaseAuthEnabledProvider)) {
+                    try {
+                      await ref.read(authRepositoryProvider).signOut();
+                    } on AuthFailure catch (error) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(error.message)));
+                      return;
+                    }
+                  } else {
+                    ref.read(sessionProvider.notifier).signOut();
+                  }
+
+                  if (!context.mounted) return;
                   openDestination('signIn');
                 },
               ),

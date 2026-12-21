@@ -4,12 +4,18 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/demo/demo_ids.dart';
 import 'providers/session_provider.dart';
+import 'providers/auth_session_provider.dart';
+import './firebase_auth_screen.dart';
 
 class SignInScreen extends ConsumerWidget {
   const SignInScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(firebaseAuthEnabledProvider)) {
+      return const FirebaseAuthScreen();
+    }
+
     const accounts = [
       (id: DemoIds.memberUserId, label: 'Sign in as Member'),
       (id: DemoIds.organizerUserId, label: 'Sign in as Organizer'),
@@ -108,6 +114,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(firebaseAuthEnabledProvider)) {
+      return const FirebaseAuthScreen(registering: true);
+    }
+
     return Scaffold(
       appBar: AppBar(title: const Text('Register')),
       body: Form(
