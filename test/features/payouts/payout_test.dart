@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:ekub_hub/core/demo/demo_ids.dart';
 import 'package:ekub_hub/features/auth/presentation/providers/session_provider.dart';
 import 'package:ekub_hub/features/contributions/presentation/contribution_providers.dart';
+import 'package:ekub_hub/features/equbs/domain/membership.dart';
 import 'package:ekub_hub/features/payouts/data/in_memory_payout_repository.dart';
 import 'package:ekub_hub/features/payouts/domain/payout_draw.dart';
 import 'package:ekub_hub/features/payouts/domain/payout_repository.dart';
@@ -310,6 +312,183 @@ void main() {
       },
     );
   });
+
+  group('PayoutDrawScreen REST mode widget tests', () {
+    testWidgets(
+      'shows loading, retryable error, recovers on Retry, and executes draw',
+      (tester) async {
+        final fakeRepo = _FakeRestPayoutRepository();
+        final container = ProviderContainer.test(
+          overrides: [
+            useRestPayoutsProvider.overrideWithValue(true),
+            payoutRepositoryProvider.overrideWithValue(fakeRepo),
+            payoutAuthTokenGetterProvider.overrideWithValue(() async => 'tok'),
+          ],
+        );
+        container
+            .read(sessionProvider.notifier)
+            .signInAsDemo(DemoIds.organizerUserId);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: PayoutDrawScreen(
+                  equbId: DemoIds.merchantEqubId,
+                  roundId: DemoIds.merchantRoundId,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Initial frame shows loading state while REST future is pending.
+        expect(find.text('Checking payout readiness...'), findsOneWidget);
+
+        // Complete with a retryable service error.
+        fakeRepo.pendingReadiness.completeError(
+          const PayoutServiceException('Server offline. Try again.'),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Payout service unavailable'), findsOneWidget);
+        expect(find.text('Server offline. Try again.'), findsOneWidget);
+
+        // Retry succeeds with ready state.
+        fakeRepo.nextReadiness = _readyMerchantSnapshot();
+        fakeRepo.pendingReadiness = Completer<PayoutReadiness>();
+        await tester.tap(find.byKey(const ValueKey('payout-retry-button')));
+        await tester.pump();
+        fakeRepo.pendingReadiness.complete(fakeRepo.nextReadiness!);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Ready for draw'), findsOneWidget);
+
+        // Tap Run draw -> completes and refreshes readiness with winner banner.
+        fakeRepo.nextReadiness = _postDrawMerchantSnapshot();
+        fakeRepo.pendingReadiness = Completer<PayoutReadiness>()
+          ..complete(fakeRepo.nextReadiness!);
+        await _tapVisible(
+          tester,
+          find.byKey(const ValueKey('run-draw-button')),
+        );
+
+        expect(find.text('Round 3 winner'), findsOneWidget);
+        expect(find.text('Past winners (1)'), findsOneWidget);
+        expect(fakeRepo.executeDrawCalls, 1);
+      },
+    );
+  });
+}
+
+class _FakeRestPayoutRepository implements PayoutRepository {
+  Completer<PayoutReadiness> pendingReadiness = Completer<PayoutReadiness>();
+  PayoutReadiness? nextReadiness;
+  int executeDrawCalls = 0;
+
+  @override
+  Future<PayoutReadiness> fetchReadiness({
+    required String equbId,
+    required String roundId,
+    String? userId,
+    String? authToken,
+  }) => pendingReadiness.future;
+
+  @override
+  Future<PayoutDraw> executeDrawAsync({
+    required String equbId,
+    required String roundId,
+    String? userId,
+    String? authToken,
+  }) async {
+    executeDrawCalls++;
+    return PayoutDraw(
+      id: roundId,
+      equbId: equbId,
+      cyclePeriodId: roundId,
+      periodNumber: 3,
+      eligibleMemberIds: const [DemoIds.merchantMemberMembershipId],
+      selectedWinnerMemberId: DemoIds.merchantMemberMembershipId,
+      drawnAt: DateTime.utc(2026, 12, 21, 12),
+    );
+  }
+
+  @override
+  Future<List<PayoutHistoryItem>> fetchDrawsForEqub({
+    required String equbId,
+    String? userId,
+    String? authToken,
+  }) async => const [];
+
+  @override
+  PayoutDraw executeDraw({
+    required String equbId,
+    required String cyclePeriodId,
+    required int periodNumber,
+    required List<String> eligibleMemberIds,
+  }) => throw UnsupportedError('Not used in REST mode');
+
+  @override
+  List<PayoutDraw> getAllDraws() => const [];
+
+  @override
+  PayoutDraw? getDrawForRound({
+    required String equbId,
+    required String cyclePeriodId,
+  }) => null;
+
+  @override
+  List<PayoutDraw> getDrawsForEqub(String equbId) => const [];
+}
+
+PayoutReadiness _readyMerchantSnapshot() {
+  return const PayoutReadiness(
+    totalActiveMembers: 2,
+    approvedCount: 2,
+    pendingCount: 0,
+    rejectedCount: 0,
+    notSubmittedCount: 0,
+    isContributionComplete: true,
+    eligibleMembers: [
+      PayoutMemberInfo(
+        membership: Membership(
+          id: DemoIds.merchantMemberMembershipId,
+          equbId: DemoIds.merchantEqubId,
+          userId: DemoIds.memberUserId,
+          role: MembershipRole.member,
+          status: MembershipStatus.active,
+        ),
+        memberName: 'Demo Member',
+        hasWonInCycle: false,
+      ),
+    ],
+    pastDraws: [],
+  );
+}
+
+PayoutReadiness _postDrawMerchantSnapshot() {
+  final draw = PayoutDraw(
+    id: DemoIds.merchantRoundId,
+    equbId: DemoIds.merchantEqubId,
+    cyclePeriodId: DemoIds.merchantRoundId,
+    periodNumber: 3,
+    eligibleMemberIds: const [DemoIds.merchantMemberMembershipId],
+    selectedWinnerMemberId: DemoIds.merchantMemberMembershipId,
+    drawnAt: DateTime.utc(2026, 12, 21, 12),
+  );
+  final item = PayoutHistoryItem(draw: draw, winnerName: 'Demo Member');
+  return PayoutReadiness(
+    totalActiveMembers: 2,
+    approvedCount: 2,
+    pendingCount: 0,
+    rejectedCount: 0,
+    notSubmittedCount: 0,
+    isContributionComplete: true,
+    eligibleMembers: const [],
+    pastDraws: [item],
+    currentRoundDraw: item,
+  );
 }
 
 Future<void> _tapVisible(WidgetTester tester, Finder finder) async {

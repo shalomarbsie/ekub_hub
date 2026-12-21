@@ -1,0 +1,13 @@
+name: ekub_hub_server
+description: Dart Shelf REST service for Ekub Hub payout readiness, draw execution, and winner history.
+publish_to: none
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  http: ^1.6.0
+  shelf: ^1.4.2
+
+dev_dependencies:
+  test: ^1.29.0

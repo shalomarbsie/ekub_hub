@@ -1,6 +1,9 @@
+import 'package:firebase_auth/firebase_auth.dart' as firebase;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../../auth/domain/account_repository.dart';
+import '../../auth/presentation/providers/auth_session_provider.dart';
 import '../../auth/presentation/providers/session_provider.dart';
 import '../../contributions/domain/contribution_record.dart';
 import '../../contributions/presentation/contribution_providers.dart';
@@ -8,12 +11,43 @@ import '../../equbs/domain/cycle_period.dart';
 import '../../equbs/domain/membership.dart';
 import '../../equbs/presentation/providers/equb_providers.dart';
 import '../data/in_memory_payout_repository.dart';
+import '../data/rest_payout_repository.dart';
 import '../domain/payout_draw.dart';
 import '../domain/payout_repository.dart';
 
-final payoutRepositoryProvider = Provider<PayoutRepository>(
-  (ref) => InMemoryPayoutRepository(),
-);
+final shelfBaseUrlProvider = Provider<String>((ref) => defaultShelfBaseUrl());
+
+final payoutHttpClientProvider = Provider<http.Client>((ref) {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return client;
+});
+
+final useRestPayoutsProvider = Provider<bool>((ref) {
+  return ref.watch(firebaseAuthEnabledProvider);
+});
+
+final payoutAuthTokenGetterProvider = Provider<Future<String?> Function()>((
+  ref,
+) {
+  final firebaseEnabled = ref.watch(firebaseAuthEnabledProvider);
+  return () async {
+    if (!firebaseEnabled) {
+      return null;
+    }
+    return firebase.FirebaseAuth.instance.currentUser?.getIdToken();
+  };
+});
+
+final payoutRepositoryProvider = Provider<PayoutRepository>((ref) {
+  if (ref.watch(useRestPayoutsProvider)) {
+    return RestPayoutRepository(
+      baseUrl: ref.watch(shelfBaseUrlProvider),
+      client: ref.watch(payoutHttpClientProvider),
+    );
+  }
+  return InMemoryPayoutRepository();
+});
 
 class PayoutDrawsNotifier extends Notifier<List<PayoutDraw>> {
   @override
@@ -23,7 +57,7 @@ class PayoutDrawsNotifier extends Notifier<List<PayoutDraw>> {
   }
 
   PayoutDraw runDraw({required String equbId, required String roundId}) {
-    final user = ref.read(sessionProvider);
+    final user = ref.read(activeUserProvider);
     final membership = ref.read(currentMembershipProvider(equbId));
     if (user == null ||
         membership == null ||
@@ -85,6 +119,36 @@ class PayoutDrawsNotifier extends Notifier<List<PayoutDraw>> {
     state = repository.getAllDraws();
     return created;
   }
+
+  Future<PayoutDraw> runDrawAsync({
+    required String equbId,
+    required String roundId,
+  }) async {
+    if (!ref.read(useRestPayoutsProvider)) {
+      return runDraw(equbId: equbId, roundId: roundId);
+    }
+
+    final user = ref.read(activeUserProvider);
+    if (user == null) {
+      throw const PayoutValidationException(
+        'Sign in as an active organizer to run the payout draw.',
+      );
+    }
+
+    final getToken = ref.read(payoutAuthTokenGetterProvider);
+    final authToken = await getToken();
+    final repository = ref.read(payoutRepositoryProvider);
+    final created = await repository.executeDrawAsync(
+      equbId: equbId,
+      roundId: roundId,
+      userId: user.id,
+      authToken: authToken,
+    );
+    ref.invalidate(
+      payoutReadinessRemoteProvider((equbId: equbId, roundId: roundId)),
+    );
+    return created;
+  }
 }
 
 final payoutDrawsProvider =
@@ -110,6 +174,31 @@ final payoutReadinessProvider = Provider.family<PayoutReadiness?, EqubRoundKey>(
     );
   },
 );
+
+final payoutReadinessRemoteProvider = FutureProvider.autoDispose
+    .family<PayoutReadiness?, EqubRoundKey>((ref, key) async {
+      final user = ref.watch(activeUserProvider);
+      if (user == null) {
+        return null;
+      }
+      final getToken = ref.watch(payoutAuthTokenGetterProvider);
+      final authToken = await getToken();
+      final repository = ref.watch(payoutRepositoryProvider);
+      return repository.fetchReadiness(
+        equbId: key.equbId,
+        roundId: key.roundId,
+        userId: user.id,
+        authToken: authToken,
+      );
+    }, retry: (_, _) => null);
+
+final payoutReadinessAsyncProvider =
+    Provider.family<AsyncValue<PayoutReadiness?>, EqubRoundKey>((ref, key) {
+      if (ref.watch(useRestPayoutsProvider)) {
+        return ref.watch(payoutReadinessRemoteProvider(key));
+      }
+      return AsyncData(ref.watch(payoutReadinessProvider(key)));
+    });
 
 PayoutReadiness _buildPayoutReadiness({
   required EqubRoundKey key,

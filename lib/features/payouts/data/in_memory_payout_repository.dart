@@ -77,6 +77,46 @@ class InMemoryPayoutRepository implements PayoutRepository {
     return created;
   }
 
+  @override
+  Future<PayoutReadiness> fetchReadiness({
+    required String equbId,
+    required String roundId,
+    String? userId,
+    String? authToken,
+  }) {
+    throw UnsupportedError(
+      'InMemoryPayoutRepository computes readiness via payoutReadinessProvider.',
+    );
+  }
+
+  @override
+  Future<PayoutDraw> executeDrawAsync({
+    required String equbId,
+    required String roundId,
+    String? userId,
+    String? authToken,
+  }) {
+    throw UnsupportedError(
+      'Use executeDraw or runDraw with InMemoryPayoutRepository.',
+    );
+  }
+
+  @override
+  Future<List<PayoutHistoryItem>> fetchDrawsForEqub({
+    required String equbId,
+    String? userId,
+    String? authToken,
+  }) async {
+    return getDrawsForEqub(equbId)
+        .map(
+          (draw) => PayoutHistoryItem(
+            draw: draw,
+            winnerName: draw.selectedWinnerMemberId,
+          ),
+        )
+        .toList(growable: false);
+  }
+
   static List<PayoutDraw> _seedDraws() {
     return [
       PayoutDraw(
