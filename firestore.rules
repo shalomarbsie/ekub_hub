@@ -165,7 +165,14 @@ service cloud.firestore {
             && statusMatchesContribution(statusAfter, data);
         }
 
-        allow read: if isActiveMember(equbId)
+        allow get: if isActiveMember(equbId)
+          && (
+            resource == null
+            || resource.data.memberId == request.auth.uid
+            || isOrganizer(equbId)
+          );
+
+        allow list: if isActiveMember(equbId)
           && (resource.data.memberId == request.auth.uid || isOrganizer(equbId));
 
         allow create: if isActiveMember(equbId) && validPendingDeclaration();

@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:ekub_hub/features/auth/domain/auth_repository.dart';
 import 'package:ekub_hub/features/auth/domain/profile_repository.dart';
 import 'package:ekub_hub/features/auth/domain/user.dart';
 import 'package:ekub_hub/features/auth/presentation/providers/auth_session_provider.dart';
+import 'package:ekub_hub/features/contributions/data/firestore_contribution_repository.dart';
 import 'package:ekub_hub/features/contributions/domain/contribution_record.dart';
 import 'package:ekub_hub/features/contributions/domain/contribution_repository.dart';
 import 'package:ekub_hub/features/contributions/presentation/contribution_providers.dart';
@@ -532,6 +534,93 @@ void main() {
         expect(contributions.getAllContributions(), isEmpty);
       },
     );
+
+    test(
+      'FirestoreContributionRepository checks contribution_statuses and batch-writes both docs on first submit and resubmission',
+      () async {
+        final fakeFirestore = _FakeFirestore();
+        fakeFirestore.seedDoc(
+          'equbs/equb-1/rounds/round-01',
+          {'status': 'open'},
+        );
+        final repo = FirestoreContributionRepository(fakeFirestore);
+        const docId = 'round-01_uid-member';
+
+        // First-time submission with no prior declaration.
+        final created = await repo.submitContributionAsync(
+          equbId: 'equb-1',
+          cyclePeriodId: 'round-01',
+          memberId: 'uid-member',
+          declaredAmount: 1500,
+          note: 'Cash in person',
+        );
+
+        expect(created.id, docId);
+        expect(created.status, ContributionStatus.pending);
+        expect(
+          fakeFirestore.getReads,
+          equals([
+            'equbs/equb-1/rounds/round-01',
+            'equbs/equb-1/contribution_statuses/$docId',
+          ]),
+        );
+        expect(
+          fakeFirestore.getReads,
+          isNot(contains('equbs/equb-1/contributions/$docId')),
+        );
+        expect(fakeFirestore.batchCommits, 1);
+
+        final contribDoc = fakeFirestore.docs['equbs/equb-1/contributions/$docId']!;
+        final statusDoc =
+            fakeFirestore.docs['equbs/equb-1/contribution_statuses/$docId']!;
+        expect(contribDoc['status'], 'pending');
+        expect(contribDoc['note'], 'Cash in person');
+        expect(contribDoc['rejectionReason'], isNull);
+        expect(statusDoc['status'], 'pending');
+        expect(statusDoc.containsKey('note'), isFalse);
+        expect(statusDoc.containsKey('rejectionReason'), isFalse);
+
+        // Duplicate pending submission is blocked via contribution_statuses.
+        await expectLater(
+          () => repo.submitContributionAsync(
+            equbId: 'equb-1',
+            cyclePeriodId: 'round-01',
+            memberId: 'uid-member',
+            declaredAmount: 1500,
+          ),
+          throwsA(isA<ContributionValidationException>()),
+        );
+        expect(fakeFirestore.batchCommits, 1);
+
+        // Resubmission after rejection reads status doc and writes both atomically.
+        statusDoc['status'] = 'rejected';
+        fakeFirestore.getReads.clear();
+
+        final resubmitted = await repo.submitContributionAsync(
+          equbId: 'equb-1',
+          cyclePeriodId: 'round-01',
+          memberId: 'uid-member',
+          declaredAmount: 2000,
+          note: 'Updated amount',
+        );
+
+        expect(resubmitted.declaredAmount, 2000);
+        expect(
+          fakeFirestore.getReads,
+          isNot(contains('equbs/equb-1/contributions/$docId')),
+        );
+        expect(fakeFirestore.batchCommits, 2);
+        expect(
+          fakeFirestore.docs['equbs/equb-1/contributions/$docId']!['declaredAmount'],
+          2000,
+        );
+        expect(
+          fakeFirestore
+              .docs['equbs/equb-1/contribution_statuses/$docId']!['declaredAmount'],
+          2000,
+        );
+      },
+    );
   });
 }
 
@@ -852,4 +941,103 @@ class _LiveContributionRepository implements ContributionRepository {
   );
 
   Future<void> dispose() => _changes.close();
+}
+
+// Lightweight Fake Firestore for exercising FirestoreContributionRepository
+// without a live Firebase Emulator (firebase CLI is unavailable in this env).
+class _FakeFirestore extends Fake implements FirebaseFirestore {
+  final Map<String, Map<String, dynamic>> docs = {};
+  final List<String> getReads = [];
+  int batchCommits = 0;
+
+  void seedDoc(String path, Map<String, dynamic> data) {
+    docs[path] = Map<String, dynamic>.from(data);
+  }
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) {
+    return _FakeCollectionRef(this, collectionPath);
+  }
+
+  @override
+  WriteBatch batch() => _FakeWriteBatch(this);
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeCollectionRef extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _FakeCollectionRef(this._store, this._path);
+
+  final _FakeFirestore _store;
+  final String _path;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) {
+    return _FakeDocumentRef(_store, '$_path/${path ?? 'auto'}');
+  }
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeDocumentRef extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  _FakeDocumentRef(this._store, this._path);
+
+  final _FakeFirestore _store;
+  final String _path;
+
+  @override
+  String get path => _path;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) {
+    return _FakeCollectionRef(_store, '$_path/$collectionPath');
+  }
+
+  @override
+  Future<DocumentSnapshot<Map<String, dynamic>>> get([
+    GetOptions? options,
+  ]) async {
+    _store.getReads.add(_path);
+    return _FakeDocumentSnapshot(_store.docs[_path]);
+  }
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeDocumentSnapshot extends Fake
+    implements DocumentSnapshot<Map<String, dynamic>> {
+  _FakeDocumentSnapshot(this._data);
+
+  final Map<String, dynamic>? _data;
+
+  @override
+  bool get exists => _data != null;
+
+  @override
+  Map<String, dynamic>? data() => _data;
+}
+
+class _FakeWriteBatch extends Fake implements WriteBatch {
+  _FakeWriteBatch(this._store);
+
+  final _FakeFirestore _store;
+  final List<void Function()> _ops = [];
+
+  @override
+  void set<T>(
+    DocumentReference<T> document,
+    T data, [
+    SetOptions? options,
+  ]) {
+    final docPath = (document as _FakeDocumentRef).path;
+    final payload = Map<String, dynamic>.from(data as Map<String, dynamic>);
+    _ops.add(() => _store.docs[docPath] = payload);
+  }
+
+  @override
+  Future<void> commit() async {
+    for (final op in _ops) {
+      op();
+    }
+    _store.batchCommits++;
+  }
 }

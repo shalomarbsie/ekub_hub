@@ -94,7 +94,7 @@ class FirestoreContributionRepository implements ContributionRepository {
     final statusRef = _contributionStatuses(equbId).doc(docId);
     final submittedAt = DateTime.now().toUtc();
 
-    final existing = await contribRef.get();
+    final existing = await statusRef.get();
     if (existing.exists) {
       final status = existing.data()?['status'] as String?;
       if (status != ContributionStatus.rejected.name) {
