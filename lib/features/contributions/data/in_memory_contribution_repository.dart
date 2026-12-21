@@ -51,6 +51,42 @@ class InMemoryContributionRepository implements ContributionRepository {
   }
 
   @override
+  Stream<List<ContributionRecord>> watchContributionStatusesForRound({
+    required String equbId,
+    required String cyclePeriodId,
+  }) async* {
+    List<ContributionRecord> statuses() => getContributionsForRound(
+      equbId: equbId,
+      cyclePeriodId: cyclePeriodId,
+    ).map((r) => r.copyWith(note: null, rejectionReason: null)).toList(
+      growable: false,
+    );
+
+    yield statuses();
+    await for (final _ in _changes.stream) {
+      yield statuses();
+    }
+  }
+
+  @override
+  Stream<ContributionRecord?> watchMemberContributionForRound({
+    required String equbId,
+    required String cyclePeriodId,
+    required String memberId,
+  }) async* {
+    yield getMemberContribution(
+      cyclePeriodId: cyclePeriodId,
+      memberId: memberId,
+    );
+    await for (final _ in _changes.stream) {
+      yield getMemberContribution(
+        cyclePeriodId: cyclePeriodId,
+        memberId: memberId,
+      );
+    }
+  }
+
+  @override
   ContributionRecord? getMemberContribution({
     required String cyclePeriodId,
     required String memberId,

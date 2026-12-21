@@ -6,10 +6,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function equbDoc(equbId) {
-      return get(/databases/$(database)/documents/equbs/$(equbId));
-    }
-
     function equbAfter(equbId) {
       return getAfter(/databases/$(database)/documents/equbs/$(equbId));
     }
@@ -102,39 +98,75 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      function isRoundOpen(roundId) {
+        let roundPath = /databases/$(database)/documents/equbs/$(equbId)/rounds/$(roundId);
+        return exists(roundPath) && get(roundPath).data.status == 'open';
+      }
+
+      function validPendingDeclarationFields(data) {
+        return data.equbId == equbId
+          && data.cyclePeriodId is string
+          && isRoundOpen(data.cyclePeriodId)
+          && data.memberId == request.auth.uid
+          && data.status == 'pending'
+          && data.declaredAmount is number
+          && data.declaredAmount > 0
+          && data.reviewerId == null
+          && data.reviewedAt == null
+          && data.submittedAt is timestamp;
+      }
+
+      function validOrganizerReviewFields(data, existing) {
+        return existing.status == 'pending'
+          && data.equbId == existing.equbId
+          && data.cyclePeriodId == existing.cyclePeriodId
+          && data.memberId == existing.memberId
+          && data.declaredAmount == existing.declaredAmount
+          && data.submittedAt == existing.submittedAt
+          && data.reviewerId == request.auth.uid
+          && data.reviewedAt is timestamp
+          && (data.status == 'approved' || data.status == 'rejected');
+      }
+
+      function statusMatchesContribution(statusData, contribData) {
+        return statusData.equbId == contribData.equbId
+          && statusData.cyclePeriodId == contribData.cyclePeriodId
+          && statusData.memberId == contribData.memberId
+          && statusData.declaredAmount == contribData.declaredAmount
+          && statusData.status == contribData.status
+          && statusData.submittedAt == contribData.submittedAt
+          && statusData.reviewerId == contribData.reviewerId
+          && statusData.reviewedAt == contribData.reviewedAt;
+      }
+
       match /contributions/{contributionId} {
         function validPendingDeclaration() {
           let data = request.resource.data;
-          return data.equbId == equbId
-            && data.memberId == request.auth.uid
-            && data.status == 'pending'
-            && data.declaredAmount is number
-            && data.declaredAmount > 0
-            && data.reviewerId == null
-            && data.reviewedAt == null
+          let statusAfter = getAfter(
+            /databases/$(database)/documents/equbs/$(equbId)/contribution_statuses/$(contributionId)
+          ).data;
+          return validPendingDeclarationFields(data)
             && data.rejectionReason == null
-            && data.submittedAt is timestamp;
+            && statusMatchesContribution(statusAfter, data);
         }
 
         function validOrganizerReview() {
           let data = request.resource.data;
-          return resource.data.status == 'pending'
-            && data.equbId == resource.data.equbId
-            && data.cyclePeriodId == resource.data.cyclePeriodId
-            && data.memberId == resource.data.memberId
-            && data.declaredAmount == resource.data.declaredAmount
-            && data.submittedAt == resource.data.submittedAt
-            && data.reviewerId == request.auth.uid
-            && data.reviewedAt is timestamp
+          let statusAfter = getAfter(
+            /databases/$(database)/documents/equbs/$(equbId)/contribution_statuses/$(contributionId)
+          ).data;
+          return validOrganizerReviewFields(data, resource.data)
             && (
               (data.status == 'approved' && data.rejectionReason == null)
               || (data.status == 'rejected'
                 && data.rejectionReason is string
                 && data.rejectionReason.size() > 0)
-            );
+            )
+            && statusMatchesContribution(statusAfter, data);
         }
 
-        allow read: if isActiveMember(equbId);
+        allow read: if isActiveMember(equbId)
+          && (resource.data.memberId == request.auth.uid || isOrganizer(equbId));
 
         allow create: if isActiveMember(equbId) && validPendingDeclaration();
 
@@ -142,10 +174,56 @@ service cloud.firestore {
           isActiveMember(equbId)
           && resource.data.memberId == request.auth.uid
           && resource.data.status == 'rejected'
+          && request.resource.data.cyclePeriodId == resource.data.cyclePeriodId
           && validPendingDeclaration()
         ) || (
           isOrganizer(equbId) && validOrganizerReview()
         );
+
+        allow delete: if false;
+      }
+
+      match /contribution_statuses/{contributionId} {
+        function validStatusFields() {
+          let fields = [
+            'equbId',
+            'cyclePeriodId',
+            'memberId',
+            'declaredAmount',
+            'status',
+            'submittedAt',
+            'reviewerId',
+            'reviewedAt'
+          ];
+          return request.resource.data.keys().hasAll(fields)
+            && request.resource.data.keys().hasOnly(fields);
+        }
+
+        function matchesContributionAfter() {
+          let contribAfter = getAfter(
+            /databases/$(database)/documents/equbs/$(equbId)/contributions/$(contributionId)
+          ).data;
+          return statusMatchesContribution(request.resource.data, contribAfter);
+        }
+
+        allow read: if isActiveMember(equbId);
+
+        allow create: if isActiveMember(equbId)
+          && validStatusFields()
+          && validPendingDeclarationFields(request.resource.data)
+          && matchesContributionAfter();
+
+        allow update: if validStatusFields()
+          && matchesContributionAfter()
+          && (
+            (isActiveMember(equbId)
+              && resource.data.memberId == request.auth.uid
+              && resource.data.status == 'rejected'
+              && request.resource.data.cyclePeriodId == resource.data.cyclePeriodId
+              && validPendingDeclarationFields(request.resource.data))
+            || (isOrganizer(equbId)
+              && validOrganizerReviewFields(request.resource.data, resource.data))
+          );
 
         allow delete: if false;
       }

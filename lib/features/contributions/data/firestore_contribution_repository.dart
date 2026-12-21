@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../equbs/domain/cycle_period.dart';
 import '../domain/contribution_record.dart';
 import '../domain/contribution_repository.dart';
 
@@ -8,8 +9,15 @@ class FirestoreContributionRepository implements ContributionRepository {
 
   final FirebaseFirestore _firestore;
 
+  DocumentReference<Map<String, dynamic>> _equb(String equbId) =>
+      _firestore.collection('equbs').doc(equbId);
+
   CollectionReference<Map<String, dynamic>> _contributions(String equbId) =>
-      _firestore.collection('equbs').doc(equbId).collection('contributions');
+      _equb(equbId).collection('contributions');
+
+  CollectionReference<Map<String, dynamic>> _contributionStatuses(
+    String equbId,
+  ) => _equb(equbId).collection('contribution_statuses');
 
   @override
   Stream<List<ContributionRecord>> watchContributionsForRound({
@@ -27,6 +35,36 @@ class FirestoreContributionRepository implements ContributionRepository {
   }
 
   @override
+  Stream<List<ContributionRecord>> watchContributionStatusesForRound({
+    required String equbId,
+    required String cyclePeriodId,
+  }) {
+    return _contributionStatuses(equbId)
+        .where('cyclePeriodId', isEqualTo: cyclePeriodId)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => _statusRecordFromDoc(doc, equbId))
+              .toList(growable: false),
+        );
+  }
+
+  @override
+  Stream<ContributionRecord?> watchMemberContributionForRound({
+    required String equbId,
+    required String cyclePeriodId,
+    required String memberId,
+  }) {
+    final docId = '${cyclePeriodId}_$memberId';
+    return _contributions(equbId).doc(docId).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) {
+        return null;
+      }
+      return _recordFromDoc(doc, equbId);
+    });
+  }
+
+  @override
   Future<ContributionRecord> submitContributionAsync({
     required String equbId,
     required String cyclePeriodId,
@@ -40,12 +78,23 @@ class FirestoreContributionRepository implements ContributionRepository {
       );
     }
 
+    final roundSnapshot = await _equb(
+      equbId,
+    ).collection('rounds').doc(cyclePeriodId).get();
+    final roundStatus = roundSnapshot.data()?['status'] as String?;
+    if (!roundSnapshot.exists || roundStatus != CyclePeriodStatus.open.name) {
+      throw const ContributionValidationException(
+        'Contributions can only be submitted for an open round.',
+      );
+    }
+
     final normalizedNote = _normalizeOptionalText(note);
     final docId = '${cyclePeriodId}_$memberId';
-    final docRef = _contributions(equbId).doc(docId);
+    final contribRef = _contributions(equbId).doc(docId);
+    final statusRef = _contributionStatuses(equbId).doc(docId);
     final submittedAt = DateTime.now().toUtc();
 
-    final existing = await docRef.get();
+    final existing = await contribRef.get();
     if (existing.exists) {
       final status = existing.data()?['status'] as String?;
       if (status != ContributionStatus.rejected.name) {
@@ -66,18 +115,25 @@ class FirestoreContributionRepository implements ContributionRepository {
       submittedAt: submittedAt,
     );
 
-    await docRef.set({
+    final statusPayload = <String, dynamic>{
       'equbId': equbId,
       'cyclePeriodId': cyclePeriodId,
       'memberId': memberId,
       'declaredAmount': declaredAmount,
-      'note': normalizedNote,
       'status': ContributionStatus.pending.name,
       'submittedAt': Timestamp.fromDate(submittedAt),
       'reviewerId': null,
       'reviewedAt': null,
+    };
+
+    final batch = _firestore.batch();
+    batch.set(contribRef, {
+      ...statusPayload,
+      'note': normalizedNote,
       'rejectionReason': null,
     });
+    batch.set(statusRef, statusPayload);
+    await batch.commit();
 
     return record;
   }
@@ -88,8 +144,9 @@ class FirestoreContributionRepository implements ContributionRepository {
     required String contributionId,
     required String reviewerId,
   }) async {
-    final docRef = _contributions(equbId).doc(contributionId);
-    final snapshot = await docRef.get();
+    final contribRef = _contributions(equbId).doc(contributionId);
+    final statusRef = _contributionStatuses(equbId).doc(contributionId);
+    final snapshot = await contribRef.get();
     if (!snapshot.exists || snapshot.data() == null) {
       throw const ContributionValidationException(
         'Contribution record could not be found.',
@@ -103,12 +160,16 @@ class FirestoreContributionRepository implements ContributionRepository {
     }
 
     final reviewedAt = DateTime.now().toUtc();
-    await docRef.update({
+    final statusUpdate = <String, dynamic>{
       'status': ContributionStatus.approved.name,
       'reviewerId': reviewerId,
       'reviewedAt': Timestamp.fromDate(reviewedAt),
-      'rejectionReason': null,
-    });
+    };
+
+    final batch = _firestore.batch();
+    batch.update(contribRef, {...statusUpdate, 'rejectionReason': null});
+    batch.update(statusRef, statusUpdate);
+    await batch.commit();
 
     return current.copyWith(
       status: ContributionStatus.approved,
@@ -132,8 +193,9 @@ class FirestoreContributionRepository implements ContributionRepository {
       );
     }
 
-    final docRef = _contributions(equbId).doc(contributionId);
-    final snapshot = await docRef.get();
+    final contribRef = _contributions(equbId).doc(contributionId);
+    final statusRef = _contributionStatuses(equbId).doc(contributionId);
+    final snapshot = await contribRef.get();
     if (!snapshot.exists || snapshot.data() == null) {
       throw const ContributionValidationException(
         'Contribution record could not be found.',
@@ -147,12 +209,19 @@ class FirestoreContributionRepository implements ContributionRepository {
     }
 
     final reviewedAt = DateTime.now().toUtc();
-    await docRef.update({
+    final statusUpdate = <String, dynamic>{
       'status': ContributionStatus.rejected.name,
       'reviewerId': reviewerId,
       'reviewedAt': Timestamp.fromDate(reviewedAt),
+    };
+
+    final batch = _firestore.batch();
+    batch.update(contribRef, {
+      ...statusUpdate,
       'rejectionReason': trimmedReason,
     });
+    batch.update(statusRef, statusUpdate);
+    await batch.commit();
 
     return current.copyWith(
       status: ContributionStatus.rejected,
@@ -231,6 +300,25 @@ class FirestoreContributionRepository implements ContributionRepository {
       reviewerId: data['reviewerId'] as String?,
       reviewedAt: reviewedAt?.toDate(),
       rejectionReason: data['rejectionReason'] as String?,
+    );
+  }
+
+  static ContributionRecord _statusRecordFromDoc(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+    String equbId,
+  ) {
+    final data = doc.data()!;
+    final reviewedAt = data['reviewedAt'] as Timestamp?;
+    return ContributionRecord(
+      id: doc.id,
+      equbId: data['equbId'] as String? ?? equbId,
+      cyclePeriodId: data['cyclePeriodId'] as String,
+      memberId: data['memberId'] as String,
+      declaredAmount: (data['declaredAmount'] as num).toDouble(),
+      status: ContributionStatus.values.byName(data['status'] as String),
+      submittedAt: (data['submittedAt'] as Timestamp).toDate(),
+      reviewerId: data['reviewerId'] as String?,
+      reviewedAt: reviewedAt?.toDate(),
     );
   }
 }

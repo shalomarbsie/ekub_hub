@@ -359,6 +359,179 @@ void main() {
         expect(find.text('Retry'), findsOneWidget);
       },
     );
+
+    test(
+      'Split status collection hides private notes from roster while keeping them for submitter and organizer',
+      () async {
+        final createdGroup = await equbs.createEqubAsync(
+          title: 'Private Note Equb',
+          contributionAmount: 1500,
+          frequency: EqubFrequency.weekly,
+          memberLimit: 5,
+          organizerId: organizerUid,
+          startDate: DateTime.utc(2026, 12, 21),
+        );
+        equbs.addMembership(
+          Membership(
+            id: memberUid,
+            equbId: createdGroup.id,
+            userId: memberUid,
+            role: MembershipRole.member,
+            status: MembershipStatus.active,
+            joinedAt: DateTime.utc(2026, 12, 21),
+          ),
+        );
+        final round = equbs.roundsForEqub(createdGroup.id).first;
+
+        final container = ProviderContainer(
+          overrides: [
+            firebaseAuthEnabledProvider.overrideWithValue(true),
+            authRepositoryProvider.overrideWithValue(auth),
+            profileRepositoryProvider.overrideWithValue(profiles),
+            equbRepositoryProvider.overrideWithValue(equbs),
+            contributionRepositoryProvider.overrideWithValue(contributions),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.listen(authSessionProvider, (_, _) {});
+        container.listen(
+          equbMembershipsStreamProvider(createdGroup.id),
+          (_, _) {},
+        );
+        container.listen(equbRoundsStreamProvider(createdGroup.id), (_, _) {});
+        container.listen(
+          roundContributionStatusesStreamProvider((
+            equbId: createdGroup.id,
+            roundId: round.id,
+          )),
+          (_, _) {},
+        );
+        container.listen(
+          memberContributionStreamProvider((
+            equbId: createdGroup.id,
+            roundId: round.id,
+            memberId: memberUid,
+          )),
+          (_, _) {},
+        );
+
+        await auth.signIn(
+          email: 'member@example.test',
+          password: 'test-password',
+        );
+        await container.pump();
+        await container.read(profileByUidProvider(memberUid).future);
+        await container.read(
+          equbMembershipsStreamProvider(createdGroup.id).future,
+        );
+        await container.read(equbRoundsStreamProvider(createdGroup.id).future);
+
+        await container
+            .read(contributionsProvider.notifier)
+            .submitContributionForCurrentUserAsync(
+              equbId: createdGroup.id,
+              roundId: round.id,
+              declaredAmount: 1500,
+              note: 'Private Telebirr ref #9988',
+            );
+        await container.pump();
+
+        // Roster-safe status stream must NOT expose the private note.
+        final statuses = container.read(
+          contributionStatusesForRoundProvider((
+            equbId: createdGroup.id,
+            roundId: round.id,
+          )),
+        );
+        expect(statuses, hasLength(1));
+        expect(statuses.single.status, ContributionStatus.pending);
+        expect(statuses.single.note, isNull);
+        expect(statuses.single.rejectionReason, isNull);
+
+        // Submitter's own contribution stream still includes their private note.
+        final ownRecord = container.read(
+          memberEqubRoundContributionProvider((
+            equbId: createdGroup.id,
+            roundId: round.id,
+            memberId: memberUid,
+          )),
+        );
+        expect(ownRecord?.note, 'Private Telebirr ref #9988');
+        // Regular member never triggered the organizer-only full-round stream.
+        expect(contributions.fullRoundWatchCount, 0);
+      },
+    );
+
+    test(
+      'Submitting to a closed or missing round is rejected without writing records',
+      () async {
+        equbs.addMembership(
+          Membership(
+            id: memberUid,
+            equbId: 'equb-family',
+            userId: memberUid,
+            role: MembershipRole.member,
+            status: MembershipStatus.active,
+            joinedAt: DateTime.utc(2026, 12, 21),
+          ),
+        );
+        // Family Equb has only a completed round (DemoIds.familyRoundId).
+        final container = ProviderContainer(
+          overrides: [
+            firebaseAuthEnabledProvider.overrideWithValue(true),
+            authRepositoryProvider.overrideWithValue(auth),
+            profileRepositoryProvider.overrideWithValue(profiles),
+            equbRepositoryProvider.overrideWithValue(equbs),
+            contributionRepositoryProvider.overrideWithValue(contributions),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.listen(authSessionProvider, (_, _) {});
+        container.listen(equbMembershipsStreamProvider('equb-family'), (_, _) {});
+        container.listen(equbRoundsStreamProvider('equb-family'), (_, _) {});
+
+        await auth.signIn(
+          email: 'member@example.test',
+          password: 'test-password',
+        );
+        await container.pump();
+        await container.read(profileByUidProvider(memberUid).future);
+        await container.read(equbMembershipsStreamProvider('equb-family').future);
+        await container.read(equbRoundsStreamProvider('equb-family').future);
+
+        await expectLater(
+          () => container
+              .read(contributionsProvider.notifier)
+              .submitContributionForCurrentUserAsync(
+                equbId: 'equb-family',
+                roundId: 'round-family-02',
+                declaredAmount: 500,
+              ),
+          throwsA(
+            isA<ContributionValidationException>().having(
+              (e) => e.message,
+              'message',
+              'Contributions can only be submitted for an open round.',
+            ),
+          ),
+        );
+
+        await expectLater(
+          () => container
+              .read(contributionsProvider.notifier)
+              .submitContributionForCurrentUserAsync(
+                equbId: 'equb-family',
+                roundId: 'round-does-not-exist',
+                declaredAmount: 500,
+              ),
+          throwsA(isA<ContributionValidationException>()),
+        );
+
+        expect(contributions.getAllContributions(), isEmpty);
+      },
+    );
   });
 }
 
@@ -500,6 +673,7 @@ class _LiveContributionRepository implements ContributionRepository {
   final _records = <ContributionRecord>[];
   final _changes = StreamController<void>.broadcast();
   int _nextId = 1;
+  int fullRoundWatchCount = 0;
 
   @override
   List<ContributionRecord> getAllContributions() =>
@@ -520,6 +694,7 @@ class _LiveContributionRepository implements ContributionRepository {
     required String equbId,
     required String cyclePeriodId,
   }) async* {
+    fullRoundWatchCount++;
     yield getContributionsForRound(
       equbId: equbId,
       cyclePeriodId: cyclePeriodId,
@@ -528,6 +703,42 @@ class _LiveContributionRepository implements ContributionRepository {
       yield getContributionsForRound(
         equbId: equbId,
         cyclePeriodId: cyclePeriodId,
+      );
+    }
+  }
+
+  @override
+  Stream<List<ContributionRecord>> watchContributionStatusesForRound({
+    required String equbId,
+    required String cyclePeriodId,
+  }) async* {
+    List<ContributionRecord> statuses() => getContributionsForRound(
+      equbId: equbId,
+      cyclePeriodId: cyclePeriodId,
+    ).map((r) => r.copyWith(note: null, rejectionReason: null)).toList(
+      growable: false,
+    );
+
+    yield statuses();
+    await for (final _ in _changes.stream) {
+      yield statuses();
+    }
+  }
+
+  @override
+  Stream<ContributionRecord?> watchMemberContributionForRound({
+    required String equbId,
+    required String cyclePeriodId,
+    required String memberId,
+  }) async* {
+    yield getMemberContribution(
+      cyclePeriodId: cyclePeriodId,
+      memberId: memberId,
+    );
+    await for (final _ in _changes.stream) {
+      yield getMemberContribution(
+        cyclePeriodId: cyclePeriodId,
+        memberId: memberId,
       );
     }
   }

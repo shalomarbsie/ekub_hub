@@ -242,7 +242,7 @@ final equbRosterProvider = Provider.family<List<EqubRosterEntry>, String>((
   final roundRecords = targetRound == null
       ? const <contributions.ContributionRecord>[]
       : ref.watch(
-          contributionsForRoundProvider((
+          contributionStatusesForRoundProvider((
             equbId: equbId,
             roundId: targetRound.id,
           )),

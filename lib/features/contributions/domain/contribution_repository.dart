@@ -22,6 +22,17 @@ abstract interface class ContributionRepository {
     required String cyclePeriodId,
   });
 
+  Stream<List<ContributionRecord>> watchContributionStatusesForRound({
+    required String equbId,
+    required String cyclePeriodId,
+  });
+
+  Stream<ContributionRecord?> watchMemberContributionForRound({
+    required String equbId,
+    required String cyclePeriodId,
+    required String memberId,
+  });
+
   ContributionRecord? getMemberContribution({
     required String cyclePeriodId,
     required String memberId,

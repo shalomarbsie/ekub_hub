@@ -188,12 +188,56 @@ final roundContributionsStreamProvider =
             equbId: key.equbId,
             cyclePeriodId: key.roundId,
           );
-    });
+    }, retry: (_, _) => null);
+
+final roundContributionStatusesStreamProvider =
+    StreamProvider.family<List<ContributionRecord>, EqubRoundKey>((ref, key) {
+      return ref
+          .watch(contributionRepositoryProvider)
+          .watchContributionStatusesForRound(
+            equbId: key.equbId,
+            cyclePeriodId: key.roundId,
+          );
+    }, retry: (_, _) => null);
+
+final memberContributionStreamProvider =
+    StreamProvider.family<
+      ContributionRecord?,
+      ({String equbId, String roundId, String memberId})
+    >((ref, params) {
+      return ref
+          .watch(contributionRepositoryProvider)
+          .watchMemberContributionForRound(
+            equbId: params.equbId,
+            cyclePeriodId: params.roundId,
+            memberId: params.memberId,
+          );
+    }, retry: (_, _) => null);
 
 final contributionsForRoundProvider =
     Provider.family<List<ContributionRecord>, EqubRoundKey>((ref, key) {
       final streamed = ref
           .watch(roundContributionsStreamProvider(key))
+          .asData
+          ?.value;
+      if (streamed != null) {
+        return streamed;
+      }
+
+      final all = ref.watch(contributionsProvider);
+      return all
+          .where(
+            (record) =>
+                record.equbId == key.equbId &&
+                record.cyclePeriodId == key.roundId,
+          )
+          .toList(growable: false);
+    });
+
+final contributionStatusesForRoundProvider =
+    Provider.family<List<ContributionRecord>, EqubRoundKey>((ref, key) {
+      final streamed = ref
+          .watch(roundContributionStatusesStreamProvider(key))
           .asData
           ?.value;
       if (streamed != null) {
@@ -230,14 +274,15 @@ final memberEqubRoundContributionProvider =
       ContributionRecord?,
       ({String equbId, String roundId, String memberId})
     >((ref, params) {
-      final records = ref.watch(
-        contributionsForRoundProvider((
-          equbId: params.equbId,
-          roundId: params.roundId,
-        )),
-      );
-      for (final record in records) {
-        if (record.memberId == params.memberId) {
+      final streamed = ref.watch(memberContributionStreamProvider(params));
+      if (streamed.hasValue) {
+        return streamed.value;
+      }
+      final all = ref.watch(contributionsProvider);
+      for (final record in all) {
+        if (record.equbId == params.equbId &&
+            record.cyclePeriodId == params.roundId &&
+            record.memberId == params.memberId) {
           return record;
         }
       }
