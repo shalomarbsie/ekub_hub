@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../domain/cycle_period.dart';
 import '../domain/equb_group.dart';
 import '../domain/equb_roster_entry.dart';
 import '../domain/membership.dart';
+import 'providers/equb_cache_providers.dart';
 import 'providers/equb_providers.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -78,20 +80,21 @@ class EqubDetailsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final asyncGroup = ref.watch(equbStreamProvider(equbId));
-    final asyncMemberships = ref.watch(equbMembershipsStreamProvider(equbId));
-    final membership = ref.watch(currentMembershipProvider(equbId));
-    final isActiveMember = membership?.status == MembershipStatus.active;
-    final canReview =
-        isActiveMember && membership?.role == MembershipRole.organizer;
+    final viewState = ref.watch(equbDetailsViewProvider(equbId));
+    final group = viewState.equb;
+    final targetRound = viewState.round;
+    final activeRoundId =
+        targetRound?.status == CyclePeriodStatus.open ? targetRound?.id : null;
+    final payoutRoundId = targetRound?.id;
+    final roster = viewState.roster;
+    final aiSummary = viewState.aiSummary;
 
-    final activeRound = ref.watch(activeRoundProvider(equbId));
-    final completedRound = ref.watch(latestCompletedRoundProvider(equbId));
-    final activeRoundId = activeRound?.id;
-    final payoutRoundId = activeRoundId ?? completedRound?.id;
-
-    final roster = ref.watch(equbRosterProvider(equbId));
-    final aiSummary = ref.watch(equbAiSummaryProvider(equbId));
+    void refresh() {
+      ref.invalidate(equbStreamProvider(equbId));
+      ref.invalidate(equbMembershipsStreamProvider(equbId));
+      ref.invalidate(equbRoundsStreamProvider(equbId));
+      ref.invalidate(cachedEqubSnapshotProvider(equbId));
+    }
 
     void openRoundScreen(String routeName, String roundId) {
       context.pushNamed(
@@ -109,125 +112,189 @@ class EqubDetailsScreen extends ConsumerWidget {
           const SizedBox(height: 4),
           Text('Equb ID: $equbId', style: theme.textTheme.bodySmall),
           const SizedBox(height: 12),
-          ...asyncGroup.when(
-            loading: () => const [
-              Padding(
-                padding: EdgeInsets.symmetric(vertical: 32),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            ],
-            error: (error, _) => [
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.error_outline),
-                  title: const Text('Could not load Equb details'),
-                  subtitle: Text('$error'),
-                  trailing: TextButton(
-                    onPressed: () => ref.invalidate(equbStreamProvider(equbId)),
-                    child: const Text('Retry'),
-                  ),
-                ),
-              ),
-            ],
-            data: (group) {
-              if (group == null) {
-                return const [
-                  Card(child: ListTile(title: Text('Equb group not found.'))),
-                ];
-              }
-              return [
-                _GroupInfoCard(
-                  group: group,
-                  activeMemberCount: roster.length,
-                  roundSummary: activeRound != null
-                      ? 'Round ${activeRound.periodNumber} • Open'
-                      : completedRound != null
-                      ? 'Round ${completedRound.periodNumber} • Completed'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                if (aiSummary != null) ...[
-                  _AiSummaryCard(summary: aiSummary),
-                  const SizedBox(height: 12),
-                ],
-                if (isActiveMember &&
-                    (activeRoundId != null || payoutRoundId != null)) ...[
-                  Card(
-                    child: Column(
+          if (viewState.isLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (viewState.notFound)
+            const Card(child: ListTile(title: Text('Equb group not found.')))
+          else if (group == null)
+            Card(
+              key: const Key('equb-offline-empty'),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        if (isActiveMember && activeRoundId != null)
-                          ListTile(
-                            dense: true,
-                            title: const Text('Contribution Submission'),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => openRoundScreen(
-                              'submitContribution',
-                              activeRoundId,
-                            ),
+                        const Icon(Icons.cloud_off_outlined),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Could not load Equb details',
+                            style: theme.textTheme.titleMedium,
                           ),
-                        if (canReview && activeRoundId != null)
-                          ListTile(
-                            dense: true,
-                            title: const Text('Contribution Review'),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => openRoundScreen(
-                              'reviewContributions',
-                              activeRoundId,
-                            ),
-                          ),
-                        if (isActiveMember && payoutRoundId != null)
-                          ListTile(
-                            dense: true,
-                            title: const Text('Payout & Draw'),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () =>
-                                openRoundScreen('payoutDraw', payoutRoundId),
-                          ),
+                        ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                Text('Member Roster', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                asyncMemberships.when(
-                  loading: () => const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Center(child: CircularProgressIndicator()),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'No offline cache for this Equb yet. Connect to the internet to load and save its details.',
                     ),
-                  ),
-                  error: (error, _) => Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.error_outline),
-                      title: const Text('Could not load member roster'),
-                      subtitle: Text('$error'),
+                    const SizedBox(height: 12),
+                    FilledButton.tonal(
+                      key: const Key('equb-retry-button'),
+                      onPressed: refresh,
+                      child: const Text('Retry'),
                     ),
-                  ),
-                  data: (_) {
-                    if (roster.isEmpty) {
-                      return const Card(
-                        child: ListTile(title: Text('No active members yet.')),
-                      );
-                    }
-                    return Card(
-                      child: Column(
-                        children: [
-                          for (var i = 0; i < roster.length; i++) ...[
-                            if (i > 0) const Divider(height: 1),
-                            _RosterTile(entry: roster[i]),
-                          ],
-                        ],
-                      ),
-                    );
-                  },
+                  ],
                 ),
-              ];
-            },
-          ),
+              ),
+            )
+          else ...[
+            if (viewState.isFromCache) ...[
+              _CachedBannerCard(
+                cachedAt: viewState.cachedAt,
+                isRefreshing: viewState.isRefreshing,
+                onRefresh: refresh,
+              ),
+              const SizedBox(height: 12),
+            ],
+            _GroupInfoCard(
+              group: group,
+              activeMemberCount: roster.length,
+              roundSummary: targetRound == null
+                  ? null
+                  : targetRound.status == CyclePeriodStatus.open
+                  ? 'Round ${targetRound.periodNumber} • Open'
+                  : 'Round ${targetRound.periodNumber} • Completed',
+            ),
+            const SizedBox(height: 12),
+            if (aiSummary != null) ...[
+              _AiSummaryCard(summary: aiSummary),
+              const SizedBox(height: 12),
+            ],
+            if (viewState.isActiveMember &&
+                (activeRoundId != null || payoutRoundId != null)) ...[
+              Card(
+                child: Column(
+                  children: [
+                    if (activeRoundId != null)
+                      ListTile(
+                        dense: true,
+                        title: const Text('Contribution Submission'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => openRoundScreen(
+                          'submitContribution',
+                          activeRoundId,
+                        ),
+                      ),
+                    if (viewState.canReview && activeRoundId != null)
+                      ListTile(
+                        dense: true,
+                        title: const Text('Contribution Review'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => openRoundScreen(
+                          'reviewContributions',
+                          activeRoundId,
+                        ),
+                      ),
+                    if (payoutRoundId != null)
+                      ListTile(
+                        dense: true,
+                        title: const Text('Payout & Draw'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () =>
+                            openRoundScreen('payoutDraw', payoutRoundId),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            Text('Member Roster', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            if (roster.isEmpty)
+              const Card(
+                child: ListTile(title: Text('No active members yet.')),
+              )
+            else
+              Card(
+                child: Column(
+                  children: [
+                    for (var i = 0; i < roster.length; i++) ...[
+                      if (i > 0) const Divider(height: 1),
+                      _RosterTile(entry: roster[i]),
+                    ],
+                  ],
+                ),
+              ),
+          ],
         ],
       ),
     );
+  }
+}
+
+class _CachedBannerCard extends StatelessWidget {
+  const _CachedBannerCard({
+    required this.cachedAt,
+    required this.isRefreshing,
+    required this.onRefresh,
+  });
+
+  final DateTime? cachedAt;
+  final bool isRefreshing;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final timestamp = cachedAt == null ? null : _formatTimestamp(cachedAt!);
+    final subtitle = isRefreshing
+        ? 'Showing cached data while refreshing...'
+        : timestamp == null
+        ? 'Offline mode • Showing saved snapshot'
+        : 'Offline mode • Saved $timestamp';
+
+    return Card(
+      key: const Key('cached-snapshot-banner'),
+      color: theme.colorScheme.tertiaryContainer,
+      child: ListTile(
+        leading: Icon(
+          Icons.offline_pin_outlined,
+          color: theme.colorScheme.onTertiaryContainer,
+        ),
+        title: Text(
+          'Cached snapshot',
+          style: theme.textTheme.titleSmall?.copyWith(
+            color: theme.colorScheme.onTertiaryContainer,
+          ),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onTertiaryContainer,
+          ),
+        ),
+        trailing: TextButton(
+          key: const Key('cached-refresh-button'),
+          onPressed: onRefresh,
+          child: const Text('Refresh'),
+        ),
+      ),
+    );
+  }
+
+  String _formatTimestamp(DateTime utcTime) {
+    final local = utcTime.toLocal();
+    final month = local.month.toString().padLeft(2, '0');
+    final day = local.day.toString().padLeft(2, '0');
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '${local.year}-$month-$day $hour:$minute';
   }
 }
 
