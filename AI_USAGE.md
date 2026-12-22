@@ -2,13 +2,13 @@
 
 **Ekub Hub · Milestone 2**
 
-*(Milestone 1 disclosures are preserved in the repository history at tag [`m1`](https://github.com/shalomarbsie/ekub-hub/tree/m1).)*
+*(Milestone 1 disclosures are preserved in the repository history at tag [`m1`](https://github.com/shalomarbsie/ekub_hub/tree/m1).)*
 
 ---
 
 ## Shalom Arbsie (`shalomarbsie`)
 
-I updated the project setup and demo instructions in [PR #10](https://github.com/shalomarbsie/ekub-hub/pull/10). In [PR #11](https://github.com/shalomarbsie/ekub-hub/pull/11) (`feat/m2-firebase-auth`), I added email/password authentication, a Firestore user-profile repository, Riverpod session state, and Firebase Emulator configuration, and I reviewed [PR #12](https://github.com/shalomarbsie/ekub-hub/pull/12).
+I updated the project setup and demo instructions in [PR #10](https://github.com/shalomarbsie/ekub_hub/pull/10). In [PR #11](https://github.com/shalomarbsie/ekub_hub/pull/11) (`feat/m2-firebase-auth`), I added email/password authentication, a Firestore user-profile repository, Riverpod session state, and Firebase Emulator configuration, and I reviewed [PR #12](https://github.com/shalomarbsie/ekub_hub/pull/12).
 
 ### Tools used
 
@@ -46,7 +46,7 @@ Date: 12/22/2026
 
 ## Nebiyu Amare (`Nebiyua`)
 
-In [PR #12](https://github.com/shalomarbsie/ekub-hub/pull/12) (`feat/m2-firestore-equbs-contributions`), I implemented Firestore repositories (`FirestoreEqubRepository`, `FirestoreContributionRepository`), Riverpod live streams (`activeUserProvider`, `StreamProvider` wiring), Dashboard/Equb Details loading/empty/error UI states, `firestore.rules`, and unit/flow tests. I reviewed [PR #11](https://github.com/shalomarbsie/ekub-hub/pull/11) and [PR #13](https://github.com/shalomarbsie/ekub-hub/pull/13).
+In [PR #12](https://github.com/shalomarbsie/ekub_hub/pull/12) (`feat/m2-firestore-equbs-contributions`), I implemented Firestore repositories (`FirestoreEqubRepository`, `FirestoreContributionRepository`), Riverpod live streams (`activeUserProvider`, `StreamProvider` wiring), Dashboard/Equb Details loading/empty/error UI states, `firestore.rules`, and unit/flow tests. I reviewed [PR #11](https://github.com/shalomarbsie/ekub_hub/pull/11) and [PR #13](https://github.com/shalomarbsie/ekub_hub/pull/13).
 
 ### Tools used
 
@@ -82,7 +82,7 @@ Date: 12/22/2026
 
 ## Yonatan Azmir (`Ezmir12`)
 
-In [PR #14](https://github.com/shalomarbsie/ekub-hub/pull/14) (`feat/m2-drift-equb-cache`), I added account-scoped Drift caching for Equb details, offline fallback and refresh handling in `EqubDetailsScreen`, and persistence/widget tests.
+In [PR #14](https://github.com/shalomarbsie/ekub_hub/pull/14) (`feat/m2-drift-equb-cache`), I added account-scoped Drift caching for Equb details, offline fallback and refresh handling in `EqubDetailsScreen`, and persistence/widget tests.
 
 ### Tools used
 
@@ -121,7 +121,7 @@ Date: 12/22/2026
 
 ## Yanet Geleta (`yanetgeleta`)
 
-In [PR #13](https://github.com/shalomarbsie/ekub-hub/pull/13) (`feat/m2-shelf-rest-payout`), I built the Dart Shelf REST service (`server/`) and connected `Payout & Draw` to it through a REST repository and DTOs. I reviewed [PR #14](https://github.com/shalomarbsie/ekub-hub/pull/14) and authored the Milestone 2 integration and submission documentation PR.
+In [PR #13](https://github.com/shalomarbsie/ekub_hub/pull/13) (`feat/m2-shelf-rest-payout`), I built the Dart Shelf REST service (`server/`) and connected `Payout & Draw` to it through a REST repository and DTOs. I reviewed [PR #14](https://github.com/shalomarbsie/ekub_hub/pull/14) and authored [PR #15](https://github.com/shalomarbsie/ekub_hub/pull/15) (Milestone 2 integration and submission docs).
 
 ### Tools used
 

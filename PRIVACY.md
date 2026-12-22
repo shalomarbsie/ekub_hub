@@ -21,7 +21,7 @@ First pass completed for **Milestone 2 (`m2`)**. Every row reflects what the Mil
 5. **What leaves the phone without being stored.**
    - When you open **Payout & Draw** or tap **Run draw**, your Firebase ID token and Equb/round IDs are sent to the Shelf REST service to authenticate the request.
    - *(Planned for Final Submission — not yet active in `m2`):* non-sensitive group rules text and deadlines will be sent to the Google Gemini API via the backend proxy when a user taps "Summarize with AI". Member names, phone numbers, and contribution notes will never be sent.
-6. **How to delete it.** There is no in-app account deletion button yet in Milestone 2. During Milestone 2, test data runs primarily on local emulators (which reset when stopped); for live Firebase data, contact a team member listed in `project.yaml` to remove your Auth account and Firestore records. Local cache rows can be cleared via `LocalEqubCacheRepository.clearAccountCache(accountId)` or by clearing Android app storage.
+6. **How to delete it.** There is no in-app account deletion or cache-clearing button yet in Milestone 2. During Milestone 2, test data runs primarily on local emulators (which reset when stopped); for live Firebase data, contact a team member listed in `project.yaml` to remove your Auth account and Firestore records. You can clear the local offline cache via Android app storage settings.
 7. **Changes.** Updates to this policy are committed to `PRIVACY.md` in the repository before each milestone or release tag.
 
 ## Data-safety table
