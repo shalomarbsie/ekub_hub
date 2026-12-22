@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../auth/presentation/providers/session_provider.dart';
+import '../../auth/presentation/providers/auth_session_provider.dart';
 import '../../equbs/domain/cycle_period.dart';
 import '../../equbs/domain/membership.dart';
 import '../../equbs/presentation/providers/equb_providers.dart';
@@ -12,7 +12,7 @@ import 'payout_providers.dart';
 
 const _brandGreen = Color(0xFF14533C);
 
-class PayoutDrawScreen extends ConsumerWidget {
+class PayoutDrawScreen extends ConsumerStatefulWidget {
   const PayoutDrawScreen({
     super.key,
     required this.equbId,
@@ -23,16 +23,23 @@ class PayoutDrawScreen extends ConsumerWidget {
   final String roundId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(sessionProvider);
-    final equb = ref.watch(equbProvider(equbId));
-    final round = ref.watch(roundProvider((equbId: equbId, roundId: roundId)));
-    final membership = ref.watch(currentMembershipProvider(equbId));
-    final readiness = ref.watch(
-      payoutReadinessProvider((equbId: equbId, roundId: roundId)),
-    );
+  ConsumerState<PayoutDrawScreen> createState() => _PayoutDrawScreenState();
+}
 
-    if (equb == null || round == null || readiness == null) {
+class _PayoutDrawScreenState extends ConsumerState<PayoutDrawScreen> {
+  bool _isRunningDraw = false;
+
+  EqubRoundKey get _key => (equbId: widget.equbId, roundId: widget.roundId);
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(activeUserProvider);
+    final equb = ref.watch(equbProvider(widget.equbId));
+    final round = ref.watch(roundProvider(_key));
+    final membership = ref.watch(currentMembershipProvider(widget.equbId));
+    final readinessAsync = ref.watch(payoutReadinessAsyncProvider(_key));
+
+    if (equb == null || round == null) {
       return const Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -75,10 +82,6 @@ class PayoutDrawScreen extends ConsumerWidget {
       );
     }
 
-    final isOrganizer = membership.role == MembershipRole.organizer;
-    final currentDraw = readiness.currentRoundDraw;
-    final isRoundOpen = round.status == CyclePeriodStatus.open;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -87,126 +90,223 @@ class PayoutDrawScreen extends ConsumerWidget {
           subtitle: '${equb.title} · Round ${round.periodNumber}',
         ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (currentDraw != null)
-                _WinnerBannerCard(
-                  periodNumber: round.periodNumber,
-                  historyItem: currentDraw,
-                )
-              else
-                _ReadinessBannerCard(readiness: readiness),
-              const SizedBox(height: 16),
-              Text(
-                currentDraw != null
-                    ? 'Remaining eligible (${readiness.eligibleMembers.length})'
-                    : 'Eligible members (${readiness.eligibleMembers.length} not yet won)',
-                style: Theme.of(context).textTheme.titleMedium,
+          child: readinessAsync.when(
+            loading: () => const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 12),
+                    Text('Checking payout readiness...'),
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
-              if (readiness.eligibleMembers.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(14),
-                    child: Text(
-                      'Cycle complete — all active members have received a turn. Eligibility resets next round.',
+            ),
+            error: (error, _) {
+              final message = switch (error) {
+                PayoutServiceException e => e.message,
+                PayoutValidationException e => e.message,
+                _ => 'Unable to load payout readiness. Please try again.',
+              };
+              return Padding(
+                padding: const EdgeInsets.all(16),
+                child: _RetryableErrorCard(
+                  message: message,
+                  onRetry: () =>
+                      ref.invalidate(payoutReadinessRemoteProvider(_key)),
+                ),
+              );
+            },
+            data: (readiness) {
+              if (readiness == null) {
+                return const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('Equb or round could not be found.'),
                     ),
                   ),
-                )
-              else
-                Card(
-                  child: Column(
-                    children: [
-                      for (
-                        var i = 0;
-                        i < readiness.eligibleMembers.length;
-                        i++
-                      ) ...[
-                        if (i > 0) const Divider(height: 1),
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.person_outline),
-                          title: Text(readiness.eligibleMembers[i].memberName),
-                          subtitle: Text(
-                            readiness.eligibleMembers[i].membership.role ==
-                                    MembershipRole.organizer
-                                ? 'Organizer'
-                                : 'Member',
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 16),
-              Text(
-                'Past winners (${readiness.pastDraws.length})',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              if (readiness.pastDraws.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(14),
-                    child: Text('No past payout draws yet.'),
-                  ),
-                )
-              else
-                Card(
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < readiness.pastDraws.length; i++) ...[
-                        if (i > 0) const Divider(height: 1),
-                        _PastWinnerTile(item: readiness.pastDraws[i]),
-                      ],
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 20),
-              if (currentDraw != null)
-                OutlinedButton(
-                  key: const ValueKey('back-to-equb-button'),
-                  onPressed: () => _popRoute(context),
-                  child: const Text('Back to Equb'),
-                )
-              else if (isOrganizer) ...[
-                Text(
-                  'Organizer only',
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-                const SizedBox(height: 6),
-                FilledButton(
-                  key: const ValueKey('run-draw-button'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _brandGreen,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  onPressed: isRoundOpen && readiness.isReadyForDraw
-                      ? () => _runDraw(context, ref)
-                      : null,
-                  child: const Text('Run draw'),
-                ),
-              ] else
-                const Text(
-                  'Organizer only: only the group organizer can run the draw once all contributions are approved.',
-                ),
-            ],
+                );
+              }
+              return _buildContent(
+                context,
+                readiness: readiness,
+                round: round,
+                isOrganizer: membership.role == MembershipRole.organizer,
+              );
+            },
           ),
         ),
       ],
     );
   }
 
-  void _runDraw(BuildContext context, WidgetRef ref) {
+  Widget _buildContent(
+    BuildContext context, {
+    required PayoutReadiness readiness,
+    required CyclePeriod round,
+    required bool isOrganizer,
+  }) {
+    final currentDraw = readiness.currentRoundDraw;
+    final isRoundOpen = round.status == CyclePeriodStatus.open;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (currentDraw != null)
+          _WinnerBannerCard(
+            periodNumber: round.periodNumber,
+            historyItem: currentDraw,
+          )
+        else
+          _ReadinessBannerCard(readiness: readiness),
+        const SizedBox(height: 16),
+        Text(
+          currentDraw != null
+              ? 'Remaining eligible (${readiness.eligibleMembers.length})'
+              : 'Eligible members (${readiness.eligibleMembers.length} not yet won)',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        if (readiness.eligibleMembers.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text(
+                'Cycle complete — all active members have received a turn. Eligibility resets next round.',
+              ),
+            ),
+          )
+        else
+          Card(
+            child: Column(
+              children: [
+                for (var i = 0; i < readiness.eligibleMembers.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.person_outline),
+                    title: Text(readiness.eligibleMembers[i].memberName),
+                    subtitle: Text(
+                      readiness.eligibleMembers[i].membership.role ==
+                              MembershipRole.organizer
+                          ? 'Organizer'
+                          : 'Member',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        const SizedBox(height: 16),
+        Text(
+          'Past winners (${readiness.pastDraws.length})',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        if (readiness.pastDraws.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text('No past payout draws yet.'),
+            ),
+          )
+        else
+          Card(
+            child: Column(
+              children: [
+                for (var i = 0; i < readiness.pastDraws.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  _PastWinnerTile(item: readiness.pastDraws[i]),
+                ],
+              ],
+            ),
+          ),
+        const SizedBox(height: 20),
+        if (currentDraw != null)
+          OutlinedButton(
+            key: const ValueKey('back-to-equb-button'),
+            onPressed: () => _popRoute(context),
+            child: const Text('Back to Equb'),
+          )
+        else if (isOrganizer) ...[
+          Text('Organizer only', style: Theme.of(context).textTheme.labelMedium),
+          const SizedBox(height: 6),
+          FilledButton(
+            key: const ValueKey('run-draw-button'),
+            style: FilledButton.styleFrom(
+              backgroundColor: _brandGreen,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            onPressed: !_isRunningDraw && isRoundOpen && readiness.isReadyForDraw
+                ? () => _runDraw(context, readiness)
+                : null,
+            child: _isRunningDraw
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('Run draw'),
+          ),
+        ] else
+          const Text(
+            'Organizer only: only the group organizer can run the draw once all contributions are approved.',
+          ),
+      ],
+    );
+  }
+
+  Future<void> _runDraw(
+    BuildContext context,
+    PayoutReadiness previousReadiness,
+  ) async {
+    final useRest = ref.read(useRestPayoutsProvider);
+    if (!useRest) {
+      try {
+        final result = ref
+            .read(payoutDrawsProvider.notifier)
+            .runDraw(equbId: widget.equbId, roundId: widget.roundId);
+        final winnerName = ref
+            .read(payoutReadinessProvider(_key))
+            ?.currentRoundDraw
+            ?.winnerName;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Round ${result.periodNumber} winner: ${winnerName ?? result.selectedWinnerMemberId}',
+            ),
+          ),
+        );
+      } on PayoutValidationException catch (error) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+      return;
+    }
+
+    setState(() => _isRunningDraw = true);
     try {
-      final result = ref
+      final result = await ref
           .read(payoutDrawsProvider.notifier)
-          .runDraw(equbId: equbId, roundId: roundId);
-      final winnerName = ref
-          .read(payoutReadinessProvider((equbId: equbId, roundId: roundId)))
-          ?.currentRoundDraw
-          ?.winnerName;
+          .runDrawAsync(equbId: widget.equbId, roundId: widget.roundId);
+      if (!context.mounted) {
+        return;
+      }
+      String? winnerName;
+      for (final member in previousReadiness.eligibleMembers) {
+        if (member.membership.id == result.selectedWinnerMemberId) {
+          winnerName = member.memberName;
+          break;
+        }
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -215,10 +315,66 @@ class PayoutDrawScreen extends ConsumerWidget {
         ),
       );
     } on PayoutValidationException catch (error) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } on PayoutServiceException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isRunningDraw = false);
+      }
     }
+  }
+}
+
+class _RetryableErrorCard extends StatelessWidget {
+  const _RetryableErrorCard({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: const Color(0xFFFFEBEE),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.cloud_off_outlined, color: Color(0xFFB71C1C)),
+                const SizedBox(width: 8),
+                Text(
+                  'Payout service unavailable',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: const Color(0xFFB71C1C),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(message),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const ValueKey('payout-retry-button'),
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
