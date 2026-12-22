@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../contributions/presentation/contribution_providers.dart';
 import '../domain/cycle_period.dart';
 import '../domain/equb_group.dart';
 import '../domain/equb_roster_entry.dart';
@@ -90,9 +91,21 @@ class EqubDetailsScreen extends ConsumerWidget {
     final aiSummary = viewState.aiSummary;
 
     void refresh() {
+      final roundToRefresh =
+          targetRound ??
+          ref.read(activeRoundProvider(equbId)) ??
+          ref.read(latestCompletedRoundProvider(equbId));
       ref.invalidate(equbStreamProvider(equbId));
       ref.invalidate(equbMembershipsStreamProvider(equbId));
       ref.invalidate(equbRoundsStreamProvider(equbId));
+      if (roundToRefresh != null) {
+        ref.invalidate(
+          roundContributionStatusesStreamProvider((
+            equbId: equbId,
+            roundId: roundToRefresh.id,
+          )),
+        );
+      }
       ref.invalidate(cachedEqubSnapshotProvider(equbId));
     }
 
@@ -182,30 +195,27 @@ class EqubDetailsScreen extends ConsumerWidget {
                 child: Column(
                   children: [
                     if (activeRoundId != null)
-                      ListTile(
-                        dense: true,
-                        title: const Text('Contribution Submission'),
-                        trailing: const Icon(Icons.chevron_right),
+                      _RoundActionTile(
+                        title: 'Contribution Submission',
+                        isOffline: viewState.isFromCache,
                         onTap: () => openRoundScreen(
                           'submitContribution',
                           activeRoundId,
                         ),
                       ),
                     if (viewState.canReview && activeRoundId != null)
-                      ListTile(
-                        dense: true,
-                        title: const Text('Contribution Review'),
-                        trailing: const Icon(Icons.chevron_right),
+                      _RoundActionTile(
+                        title: 'Contribution Review',
+                        isOffline: viewState.isFromCache,
                         onTap: () => openRoundScreen(
                           'reviewContributions',
                           activeRoundId,
                         ),
                       ),
                     if (payoutRoundId != null)
-                      ListTile(
-                        dense: true,
-                        title: const Text('Payout & Draw'),
-                        trailing: const Icon(Icons.chevron_right),
+                      _RoundActionTile(
+                        title: 'Payout & Draw',
+                        isOffline: viewState.isFromCache,
                         onTap: () =>
                             openRoundScreen('payoutDraw', payoutRoundId),
                       ),
@@ -234,6 +244,30 @@ class EqubDetailsScreen extends ConsumerWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _RoundActionTile extends StatelessWidget {
+  const _RoundActionTile({
+    required this.title,
+    required this.isOffline,
+    required this.onTap,
+  });
+
+  final String title;
+  final bool isOffline;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      dense: true,
+      enabled: !isOffline,
+      title: Text(title),
+      subtitle: isOffline ? const Text('Available when online') : null,
+      trailing: const Icon(Icons.chevron_right),
+      onTap: isOffline ? null : onTap,
     );
   }
 }

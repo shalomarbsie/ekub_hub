@@ -185,6 +185,7 @@ void main() {
       expect(find.text('Round 3 • Open'), findsOneWidget);
       expect(find.text('Abebe Organizer'), findsOneWidget);
       expect(find.text('Kebede Member'), findsOneWidget);
+      expect(find.text('Available when online'), findsNWidgets(2));
 
       // 3. Connection returns: live stream emits updated title and approved status.
       final updatedEqub = sampleEqub.copyWith(title: 'Merchant Equb Live');
@@ -297,6 +298,78 @@ void main() {
 
       expect(find.byKey(const Key('equb-offline-empty')), findsNothing);
       expect(find.text('Merchant Equb'), findsOneWidget);
+
+      await db.close();
+      await auth.dispose();
+      await equbRepo.dispose();
+      await contribRepo.dispose();
+    },
+  );
+
+  testWidgets(
+    'status stream error without cache skips saving bogus Pending data and recovers on Retry',
+    (tester) async {
+      final db = LocalEqubDatabase(NativeDatabase(dbFile));
+      final auth = _FakeAuthRepository(initialUid: userA);
+      final profiles = _FakeProfileRepository({
+        userA: User(
+          id: userA,
+          fullName: 'Kebede Member',
+          email: 'a@example.test',
+          phone: '+251900000002',
+          createdAt: DateTime.utc(2026, 12, 1),
+        ),
+      });
+      final equbRepo = _ControllableEqubRepository(
+        equb: sampleEqub,
+        memberships: sampleMemberships,
+        rounds: [sampleRound],
+        displayNames: {organizerId: 'Abebe Organizer', userA: 'Kebede Member'},
+      );
+      final contribRepo = _ControllableContributionRepository(
+        startWithError: true,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            firebaseAuthEnabledProvider.overrideWithValue(true),
+            authRepositoryProvider.overrideWithValue(auth),
+            profileRepositoryProvider.overrideWithValue(profiles),
+            equbRepositoryProvider.overrideWithValue(equbRepo),
+            contributionRepositoryProvider.overrideWithValue(contribRepo),
+            localEqubDatabaseProvider.overrideWithValue(db),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: EqubDetailsScreen(equbId: equbId)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Should surface retry state and NOT cache bogus all-Pending statuses.
+      expect(find.byKey(const Key('equb-offline-empty')), findsOneWidget);
+      final cachedBeforeRetry = await db.select(db.cachedEqubSummaries).get();
+      expect(cachedBeforeRetry, isEmpty);
+
+      // Recover contribution statuses stream and tap Retry.
+      contribRepo.emitRecords([
+        ContributionRecord(
+          id: 'r-org',
+          equbId: equbId,
+          cyclePeriodId: sampleRound.id,
+          memberId: 'm-org',
+          declaredAmount: 2000,
+          status: ContributionStatus.approved,
+          submittedAt: DateTime.utc(2026, 12, 21),
+        ),
+      ]);
+      await tester.tap(find.byKey(const Key('equb-retry-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('equb-offline-empty')), findsNothing);
+      expect(find.text('Merchant Equb'), findsOneWidget);
+      expect(find.text('Paid'), findsOneWidget);
 
       await db.close();
       await auth.dispose();

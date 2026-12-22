@@ -183,5 +183,27 @@ void main() {
       isNotNull,
     );
   });
+
+  test('saving snapshot with null round deletes previously cached round', () async {
+    final db = LocalEqubDatabase(NativeDatabase(dbFile));
+    final repo = DriftLocalEqubCacheRepository(db);
+    addTearDown(repo.close);
+
+    await repo.saveEqubSnapshot(buildSnapshot(accountId: 'uid-mem'));
+    final initial = await repo.getEqubSnapshot(
+      accountId: 'uid-mem',
+      equbId: 'equb-merchant',
+    );
+    expect(initial?.round, isNotNull);
+
+    await repo.saveEqubSnapshot(
+      initial!.copyWith(round: null),
+    );
+    final updated = await repo.getEqubSnapshot(
+      accountId: 'uid-mem',
+      equbId: 'equb-merchant',
+    );
+    expect(updated?.round, isNull);
+  });
 }
 

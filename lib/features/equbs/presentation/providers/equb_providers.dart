@@ -285,9 +285,18 @@ final equbAiSummaryProvider = Provider.family<String?, String>((ref, equbId) {
   }
 
   final roster = ref.watch(equbRosterProvider(equbId));
-  final activeRound = ref.watch(activeRoundProvider(equbId));
-  final completedRound = ref.watch(latestCompletedRoundProvider(equbId));
+  final round =
+      ref.watch(activeRoundProvider(equbId)) ??
+      ref.watch(latestCompletedRoundProvider(equbId));
 
+  return buildEqubAiSummary(group: group, roster: roster, round: round);
+});
+
+String buildEqubAiSummary({
+  required EqubGroup group,
+  required List<EqubRosterEntry> roster,
+  required CyclePeriod? round,
+}) {
   final totalCount = roster.length;
   final paidCount = roster
       .where((entry) => entry.contributionStatus == ContributionStatus.paid)
@@ -295,18 +304,18 @@ final equbAiSummaryProvider = Provider.family<String?, String>((ref, equbId) {
   final collectedAmount = paidCount * group.contributionAmount;
   final targetAmount = totalCount * group.contributionAmount;
 
-  if (activeRound != null) {
+  if (round != null && round.status == CyclePeriodStatus.open) {
     final pendingCount = totalCount - paidCount;
-    return 'Round ${activeRound.periodNumber} is open: $paidCount of '
+    return 'Round ${round.periodNumber} is open: $paidCount of '
         '$totalCount active members have paid ($collectedAmount of '
         '$targetAmount ETB). $pendingCount contribution(s) remaining.';
   }
 
-  if (completedRound != null) {
-    return 'Round ${completedRound.periodNumber} is complete: $paidCount of '
+  if (round != null && round.status == CyclePeriodStatus.completed) {
+    return 'Round ${round.periodNumber} is complete: $paidCount of '
         '$totalCount active members contributed ($targetAmount ETB total).';
   }
 
   return '${group.title} has $totalCount active member(s) with a '
       '${group.contributionAmount} ETB ${group.frequency.name} contribution.';
-});
+}

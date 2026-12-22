@@ -87,14 +87,14 @@ class EqubDetailsViewState {
 class _SnapshotWriteDeduper {
   final Map<String, String> _lastSignatures = {};
 
-  bool shouldWrite(EqubDetailsSnapshot snapshot) {
+  bool hasChanged(EqubDetailsSnapshot snapshot) {
     final key = '${snapshot.accountId}::${snapshot.equb.id}';
-    final signature = _signatureFor(snapshot);
-    if (_lastSignatures[key] == signature) {
-      return false;
-    }
-    _lastSignatures[key] = signature;
-    return true;
+    return _lastSignatures[key] != _signatureFor(snapshot);
+  }
+
+  void markWritten(EqubDetailsSnapshot snapshot) {
+    final key = '${snapshot.accountId}::${snapshot.equb.id}';
+    _lastSignatures[key] = _signatureFor(snapshot);
   }
 
   String _signatureFor(EqubDetailsSnapshot snapshot) {
@@ -109,8 +109,9 @@ class _SnapshotWriteDeduper {
         .join('|');
     return '${equb.title}|${equb.description}|${equb.contributionAmount}|'
         '${equb.frequency.name}|${equb.memberLimit}|'
-        '${round?.id}:${round?.periodNumber}:${round?.status.name}:'
-        '${round?.winnerMemberId}|$rosterPart';
+        '${round?.id}:${round?.periodNumber}:'
+        '${round?.deadline.toUtc().millisecondsSinceEpoch}:'
+        '${round?.status.name}:${round?.winnerMemberId}|$rosterPart';
   }
 }
 
@@ -213,6 +214,9 @@ EqubDetailsViewState _resolveLiveViewState({
     if (roundStatusesAsync.isLoading) {
       return const EqubDetailsViewState(isLoading: true);
     }
+    // Status stream errored with no cached fallback: surface error/retry state
+    // without falling through to save bogus all-Pending statuses.
+    return const EqubDetailsViewState();
   }
 
   final roster = ref.watch(equbRosterProvider(equbId));
@@ -241,7 +245,7 @@ EqubDetailsViewState _resolveLiveViewState({
     roster: roster,
     isActiveMember: isActiveMember,
     canReview: canReview,
-    aiSummary: _buildAiSummary(
+    aiSummary: buildEqubAiSummary(
       group: liveGroup,
       roster: roster,
       round: targetRound,
@@ -254,17 +258,22 @@ void _scheduleSnapshotSave({
   required String equbId,
   required EqubDetailsSnapshot snapshot,
 }) {
-  if (!ref.read(_snapshotWriteDeduperProvider).shouldWrite(snapshot)) {
+  final deduper = ref.read(_snapshotWriteDeduperProvider);
+  if (!deduper.hasChanged(snapshot)) {
     return;
   }
 
   var isDisposed = false;
   ref.onDispose(() => isDisposed = true);
   Future.microtask(() async {
+    if (isDisposed) {
+      return;
+    }
     try {
       await ref
           .read(localEqubCacheRepositoryProvider)
           .saveEqubSnapshot(snapshot);
+      deduper.markWritten(snapshot);
       if (!isDisposed) {
         ref.invalidate(cachedEqubSnapshotProvider(equbId));
       }
@@ -301,38 +310,10 @@ EqubDetailsViewState _buildCachedViewState({
     cachedAt: cached.cachedAt,
     isActiveMember: isActiveMember,
     canReview: canReview,
-    aiSummary: _buildAiSummary(
+    aiSummary: buildEqubAiSummary(
       group: cached.equb,
       roster: cached.roster,
       round: cached.round,
     ),
   );
-}
-
-String _buildAiSummary({
-  required EqubGroup group,
-  required List<EqubRosterEntry> roster,
-  required CyclePeriod? round,
-}) {
-  final totalCount = roster.length;
-  final paidCount = roster
-      .where((entry) => entry.contributionStatus == ContributionStatus.paid)
-      .length;
-  final collectedAmount = paidCount * group.contributionAmount;
-  final targetAmount = totalCount * group.contributionAmount;
-
-  if (round != null && round.status == CyclePeriodStatus.open) {
-    final pendingCount = totalCount - paidCount;
-    return 'Round ${round.periodNumber} is open: $paidCount of '
-        '$totalCount active members have paid ($collectedAmount of '
-        '$targetAmount ETB). $pendingCount contribution(s) remaining.';
-  }
-
-  if (round != null && round.status == CyclePeriodStatus.completed) {
-    return 'Round ${round.periodNumber} is complete: $paidCount of '
-        '$totalCount active members contributed ($targetAmount ETB total).';
-  }
-
-  return '${group.title} has $totalCount active member(s) with a '
-      '${group.contributionAmount} ETB ${group.frequency.name} contribution.';
 }
