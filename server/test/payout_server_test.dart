@@ -39,9 +39,23 @@ void main() {
     return jsonDecode(await response.readAsString()) as Map<String, dynamic>;
   }
 
-  String fakeJwt(String uid) {
+  String fakeJwt(
+    String uid, {
+    int? exp,
+    String? aud,
+    String? iss,
+  }) {
     final header = base64Url.encode(utf8.encode('{"alg":"none","typ":"JWT"}'));
-    final payload = base64Url.encode(utf8.encode('{"user_id":"$uid"}'));
+    final payload = base64Url.encode(
+      utf8.encode(
+        jsonEncode({
+          'user_id': uid,
+          if (exp != null) 'exp': exp,
+          if (aud != null) 'aud': aud,
+          if (iss != null) 'iss': iss,
+        }),
+      ),
+    );
     return '$header.$payload.sig';
   }
 
@@ -99,6 +113,55 @@ void main() {
     expect(jwtResp.statusCode, 200);
     final body = await readJson(jwtResp);
     expect(body['cyclePeriodId'], 'round-merchant-03');
+  });
+
+  test('validates JWT expiry and project claims in live mode', () async {
+    final fixedNow = DateTime.utc(2026, 12, 22, 12, 0);
+    final nowSeconds = fixedNow.millisecondsSinceEpoch ~/ 1000;
+    final strictHandler = createPayoutHandler(
+      PayoutService(store),
+      allowDevUserHeader: false,
+      expectedProjectId: 'ekub-hub-ab37a',
+      now: () => fixedNow,
+    );
+
+    final expiredResp = await strictHandler(
+      req(
+        'GET',
+        '/equbs/equb-merchant/readiness',
+        headers: {
+          'authorization':
+              'Bearer ${fakeJwt('u-member', exp: nowSeconds - 10, aud: 'ekub-hub-ab37a', iss: 'https://securetoken.google.com/ekub-hub-ab37a')}',
+        },
+      ),
+    );
+    expect(expiredResp.statusCode, 401);
+    expect((await readJson(expiredResp))['error'], 'token_expired');
+
+    final wrongProjectResp = await strictHandler(
+      req(
+        'GET',
+        '/equbs/equb-merchant/readiness',
+        headers: {
+          'authorization':
+              'Bearer ${fakeJwt('u-member', exp: nowSeconds + 3600, aud: 'other-project', iss: 'https://securetoken.google.com/other-project')}',
+        },
+      ),
+    );
+    expect(wrongProjectResp.statusCode, 401);
+    expect((await readJson(wrongProjectResp))['error'], 'invalid_token');
+
+    final validResp = await strictHandler(
+      req(
+        'GET',
+        '/equbs/equb-merchant/readiness',
+        headers: {
+          'authorization':
+              'Bearer ${fakeJwt('u-member', exp: nowSeconds + 3600, aud: 'ekub-hub-ab37a', iss: 'https://securetoken.google.com/ekub-hub-ab37a')}',
+        },
+      ),
+    );
+    expect(validResp.statusCode, 200);
   });
 
   test('readiness flips to ready after the last contribution is approved', () async {
@@ -211,7 +274,13 @@ void main() {
     expect(draw['selectedWinnerMemberId'], 'm-merchant-member');
     expect(readiness['roundStatus'], 'completed');
     expect(readiness['isReadyForDraw'], isFalse);
-    expect((readiness['pastDraws'] as List), hasLength(2));
+    // Current round winner appears in currentRoundDraw only, not duplicated in pastDraws.
+    expect((readiness['currentRoundDraw'] as Map)['winnerName'], 'Demo Member');
+    expect((readiness['pastDraws'] as List), hasLength(1));
+    expect(
+      ((readiness['pastDraws'] as List).single as Map)['winnerName'],
+      'Demo Organizer',
+    );
 
     // Duplicate draw for same round is rejected.
     final dupResp = await handler(

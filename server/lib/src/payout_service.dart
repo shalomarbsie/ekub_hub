@@ -319,7 +319,11 @@ class PayoutService {
         )
         .toList(growable: false);
 
+    // Exclude the current round's draw so it is not duplicated across the
+    // winner banner and the Past Winners list. GET /equbs/{id}/draws still
+    // returns the complete draw history including the current round.
     final pastDraws = equbDraws.reversed
+        .where((draw) => draw.cyclePeriodId != round.id)
         .map(
           (draw) => ServerPayoutHistoryItem(
             draw: draw,

@@ -375,7 +375,8 @@ void main() {
         );
 
         expect(find.text('Round 3 winner'), findsOneWidget);
-        expect(find.text('Past winners (1)'), findsOneWidget);
+        expect(find.text('Past winners (0)'), findsOneWidget);
+        expect(find.text('No past payout draws yet.'), findsOneWidget);
         expect(fakeRepo.executeDrawCalls, 1);
       },
     );
@@ -486,7 +487,7 @@ PayoutReadiness _postDrawMerchantSnapshot() {
     notSubmittedCount: 0,
     isContributionComplete: true,
     eligibleMembers: const [],
-    pastDraws: [item],
+    pastDraws: const [],
     currentRoundDraw: item,
   );
 }

@@ -36,7 +36,11 @@ Future<void> main(List<String> args) async {
   final handler = const Pipeline()
       .addMiddleware(logRequests())
       .addHandler(
-        createPayoutHandler(service, allowDevUserHeader: allowDevUserHeader),
+        createPayoutHandler(
+          service,
+          allowDevUserHeader: allowDevUserHeader,
+          expectedProjectId: allowDevUserHeader ? null : projectId,
+        ),
       );
 
   final server = await shelf_io.serve(handler, host, port);

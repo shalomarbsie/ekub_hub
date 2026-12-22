@@ -15,12 +15,20 @@ const _corsHeaders = <String, String>{
 ///
 /// When [allowDevUserHeader] is `true` (emulator or in-memory mode), requests
 /// may identify the caller using `X-User-Id` if no Bearer JWT is provided.
-/// In live mode, keep [allowDevUserHeader] `false` so callers must send a
-/// Firebase ID token (which is also forwarded to Firestore security rules).
+///
+/// NOTE on JWT verification: pure Dart without a JWKS/Admin SDK package does
+/// not verify the RS256 signature here. We always check token expiry (`exp`)
+/// when present and, when [expectedProjectId] is provided in live mode, also
+/// check `aud` and `iss` against that Firebase project. Cryptographic
+/// verification is enforced by Firestore security rules when the Bearer token
+/// is forwarded on every Firestore REST read and write.
 Handler createPayoutHandler(
   PayoutService service, {
   bool allowDevUserHeader = false,
+  String? expectedProjectId,
+  DateTime Function()? now,
 }) {
+  final clock = now ?? () => DateTime.now().toUtc();
   return (Request request) async {
     if (request.method == 'OPTIONS') {
       return Response.ok('', headers: _corsHeaders);
@@ -47,6 +55,8 @@ Handler createPayoutHandler(
           final auth = _extractCaller(
             request,
             allowDevUserHeader: allowDevUserHeader,
+            expectedProjectId: expectedProjectId,
+            now: clock(),
           );
           final roundId = request.url.queryParameters['roundId'];
           final readiness = await service.getReadiness(
@@ -62,6 +72,8 @@ Handler createPayoutHandler(
           final auth = _extractCaller(
             request,
             allowDevUserHeader: allowDevUserHeader,
+            expectedProjectId: expectedProjectId,
+            now: clock(),
           );
           final history = await service.getDrawHistory(
             equbId: equbId,
@@ -77,6 +89,8 @@ Handler createPayoutHandler(
           final auth = _extractCaller(
             request,
             allowDevUserHeader: allowDevUserHeader,
+            expectedProjectId: expectedProjectId,
+            now: clock(),
           );
           final roundId = await _readRoundId(request);
           final result = await service.executeDraw(
@@ -148,12 +162,18 @@ Future<String> _readRoundId(Request request) async {
 ({String uid, String? token}) _extractCaller(
   Request request, {
   required bool allowDevUserHeader,
+  required String? expectedProjectId,
+  required DateTime now,
 }) {
   final authHeader = request.headers['authorization'];
   if (authHeader != null && authHeader.toLowerCase().startsWith('bearer ')) {
     final token = authHeader.substring(7).trim();
     if (token.isNotEmpty) {
-      final uid = _decodeJwtUid(token);
+      final uid = _decodeAndValidateJwtUid(
+        token,
+        expectedProjectId: expectedProjectId,
+        now: now,
+      );
       if (uid != null && uid.isNotEmpty) {
         return (uid: uid, token: token);
       }
@@ -179,22 +199,61 @@ Future<String> _readRoundId(Request request) async {
   );
 }
 
-String? _decodeJwtUid(String token) {
+String? _decodeAndValidateJwtUid(
+  String token, {
+  required String? expectedProjectId,
+  required DateTime now,
+}) {
   final parts = token.split('.');
   if (parts.length != 3) {
     return null;
   }
+  Map<String, dynamic> payload;
   try {
     final normalized = base64Url.normalize(parts[1]);
-    final payload = jsonDecode(utf8.decode(base64Url.decode(normalized)));
-    if (payload is! Map<String, dynamic>) {
+    final decoded = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+    if (decoded is! Map<String, dynamic>) {
       return null;
     }
-    final uid = payload['user_id'] ?? payload['sub'];
-    return uid is String && uid.isNotEmpty ? uid : null;
+    payload = decoded;
   } on FormatException {
     return null;
   }
+
+  final exp = payload['exp'];
+  if (exp != null) {
+    if (exp is! num) {
+      throw const ApiException(
+        401,
+        'invalid_token',
+        'Authorization bearer token has an invalid expiry claim.',
+      );
+    }
+    final nowSeconds = now.toUtc().millisecondsSinceEpoch ~/ 1000;
+    if (exp.toInt() <= nowSeconds) {
+      throw const ApiException(
+        401,
+        'token_expired',
+        'Authorization bearer token has expired. Sign in again and retry.',
+      );
+    }
+  }
+
+  if (expectedProjectId != null && expectedProjectId.isNotEmpty) {
+    final aud = payload['aud'];
+    final iss = payload['iss'];
+    final expectedIssuer = 'https://securetoken.google.com/$expectedProjectId';
+    if (aud != expectedProjectId || iss != expectedIssuer) {
+      throw const ApiException(
+        401,
+        'invalid_token',
+        'Authorization bearer token does not match this Firebase project.',
+      );
+    }
+  }
+
+  final uid = payload['user_id'] ?? payload['sub'];
+  return uid is String && uid.isNotEmpty ? uid : null;
 }
 
 Response _json(int statusCode, Map<String, dynamic> body) {
