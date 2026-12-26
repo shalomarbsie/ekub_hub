@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -6,6 +8,16 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val signingPropertiesFile = rootProject.file("key.properties")
+val signingProperties = Properties().apply {
+    if (signingPropertiesFile.isFile) {
+        signingPropertiesFile.inputStream().use { load(it) }
+    }
+}
+val productionKeystore = signingProperties.getProperty("storeFile")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { rootProject.file(it) }
 
 android {
     namespace = "com.example.ekub_hub"
@@ -18,8 +30,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.ekub_hub"
+        applicationId = "com.ekubhub.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -32,13 +43,48 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+    flavorDimensions += "environment"
+
+    signingConfigs {
+        create("productionRelease") {
+            storeFile = productionKeystore
+            storePassword = signingProperties.getProperty("storePassword")
+            keyAlias = signingProperties.getProperty("keyAlias")
+            keyPassword = signingProperties.getProperty("keyPassword")
         }
     }
+
+    productFlavors {
+        create("development") {
+            dimension = "environment"
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["appLabel"] = "Ekub Hub Dev"
+        }
+
+        create("production") {
+            dimension = "environment"
+            manifestPlaceholders["appLabel"] = "Ekub Hub"
+            signingConfig = signingConfigs.getByName("productionRelease")
+        }
+    }
+}
+
+val validateProductionSigning = tasks.register("validateProductionSigning") {
+    doLast {
+        val required = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        val missing = required.filter { signingProperties.getProperty(it).isNullOrBlank() }
+        check(missing.isEmpty()) {
+            "Set ${missing.joinToString()} in android/key.properties before building production release. " +
+                "See android/key.properties.example."
+        }
+        check(productionKeystore?.isFile == true) {
+            "The production keystore in android/key.properties does not exist. Check storeFile."
+        }
+    }
+}
+
+tasks.matching { it.name == "preProductionReleaseBuild" }.configureEach {
+    dependsOn(validateProductionSigning)
 }
 
 kotlin {

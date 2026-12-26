@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/misc.dart';
 
 import '../../auth/presentation/providers/auth_session_provider.dart';
 import '../../equbs/domain/cycle_period.dart';
@@ -105,17 +106,27 @@ class _PayoutDrawScreenState extends ConsumerState<PayoutDrawScreen> {
               ),
             ),
             error: (error, _) {
-              final message = switch (error) {
+              var cause = error;
+              while (cause is ProviderException) {
+                cause = cause.exception;
+              }
+
+              final message = switch (cause) {
                 PayoutServiceException e => e.message,
                 PayoutValidationException e => e.message,
                 _ => 'Unable to load payout readiness. Please try again.',
               };
+              final canRetry =
+                  cause is! PayoutServiceException || cause.isRetryable;
+
               return Padding(
                 padding: const EdgeInsets.all(16),
                 child: _RetryableErrorCard(
                   message: message,
-                  onRetry: () =>
-                      ref.invalidate(payoutReadinessRemoteProvider(_key)),
+                  onRetry: canRetry
+                      ? () =>
+                            ref.invalidate(payoutReadinessRemoteProvider(_key))
+                      : null,
                 ),
               );
             },
@@ -233,7 +244,10 @@ class _PayoutDrawScreenState extends ConsumerState<PayoutDrawScreen> {
             child: const Text('Back to Equb'),
           )
         else if (isOrganizer) ...[
-          Text('Organizer only', style: Theme.of(context).textTheme.labelMedium),
+          Text(
+            'Organizer only',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
           const SizedBox(height: 6),
           FilledButton(
             key: const ValueKey('run-draw-button'),
@@ -241,7 +255,8 @@ class _PayoutDrawScreenState extends ConsumerState<PayoutDrawScreen> {
               backgroundColor: _brandGreen,
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            onPressed: !_isRunningDraw && isRoundOpen && readiness.isReadyForDraw
+            onPressed:
+                !_isRunningDraw && isRoundOpen && readiness.isReadyForDraw
                 ? () => _runDraw(context, readiness)
                 : null,
             child: _isRunningDraw
@@ -285,9 +300,8 @@ class _PayoutDrawScreenState extends ConsumerState<PayoutDrawScreen> {
           ),
         );
       } on PayoutValidationException catch (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
       return;
     }
@@ -316,15 +330,13 @@ class _PayoutDrawScreenState extends ConsumerState<PayoutDrawScreen> {
       );
     } on PayoutValidationException catch (error) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
     } on PayoutServiceException catch (error) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
     } finally {
       if (mounted) {
@@ -338,7 +350,7 @@ class _RetryableErrorCard extends StatelessWidget {
   const _RetryableErrorCard({required this.message, required this.onRetry});
 
   final String message;
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -356,21 +368,22 @@ class _RetryableErrorCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   'Payout service unavailable',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: const Color(0xFFB71C1C),
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(color: const Color(0xFFB71C1C)),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             Text(message),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              key: const ValueKey('payout-retry-button'),
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
-            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                key: const ValueKey('payout-retry-button'),
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
+              ),
+            ],
           ],
         ),
       ),
@@ -468,9 +481,8 @@ class _ReadinessBannerCard extends StatelessWidget {
                 children: [
                   Text(
                     ready ? 'Ready for draw' : 'Waiting for contributions',
-                    style: Theme.of(
-                      context,
-                    ).textTheme.titleMedium?.copyWith(color: foreground),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(color: foreground),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -508,17 +520,14 @@ class _WinnerBannerCard extends StatelessWidget {
           children: [
             Text(
               'Round $periodNumber winner',
-              style: Theme.of(
-                context,
-              ).textTheme.labelLarge?.copyWith(color: _brandGreen),
+              style: Theme.of(context).textTheme.labelLarge
+                  ?.copyWith(color: _brandGreen),
             ),
             const SizedBox(height: 6),
             Text(
               historyItem.winnerName,
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                color: _brandGreen,
-                fontWeight: FontWeight.w700,
-              ),
+              style: Theme.of(context).textTheme.headlineSmall
+                  ?.copyWith(color: _brandGreen, fontWeight: FontWeight.w700),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 4),
