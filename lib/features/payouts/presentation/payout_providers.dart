@@ -15,7 +15,10 @@ import '../data/rest_payout_repository.dart';
 import '../domain/payout_draw.dart';
 import '../domain/payout_repository.dart';
 
-final shelfBaseUrlProvider = Provider<String>((ref) => defaultShelfBaseUrl());
+final shelfBaseUrlProvider = Provider<String>(
+  (ref) => defaultShelfBaseUrl(),
+  retry: (_, _) => null,
+);
 
 final payoutHttpClientProvider = Provider<http.Client>((ref) {
   final client = http.Client();
@@ -220,9 +223,8 @@ PayoutReadiness _buildPayoutReadiness({
           membership.userId,
   };
 
-  final equbDraws =
-      allDraws.where((draw) => draw.equbId == key.equbId).toList()
-        ..sort((a, b) => a.periodNumber.compareTo(b.periodNumber));
+  final equbDraws = allDraws.where((draw) => draw.equbId == key.equbId).toList()
+    ..sort((a, b) => a.periodNumber.compareTo(b.periodNumber));
 
   final wonInCurrentCycle = <String>{};
   PayoutDraw? currentRoundDraw;

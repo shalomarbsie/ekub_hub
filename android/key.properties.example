@@ -1,0 +1,6 @@
+# Copy to android/key.properties and fill in the values locally.
+# Use an absolute path. On Windows, use forward slashes (C:/path/to/file).
+storeFile=C:/Users/Shalom Arbsie/.ekub-hub-signing/ekub-hub-release.jks
+storePassword=erotsyek
+keyAlias=ekub-hub-release
+keyPassword=erotsyek

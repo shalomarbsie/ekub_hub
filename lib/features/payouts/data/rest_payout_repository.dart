@@ -4,22 +4,36 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:flutter/services.dart';
 
 import '../domain/payout_draw.dart';
 import '../domain/payout_repository.dart';
 import 'payout_dto.dart';
 
-/// Resolves the Shelf REST service base URL.
-///
-/// Honors `--dart-define=SHELF_BASE_URL=...` when provided; otherwise defaults
-/// to `http://10.0.2.2:8080` on Android emulators and `http://127.0.0.1:8080`
-/// on other platforms.
-String defaultShelfBaseUrl() {
-  const configured = String.fromEnvironment('SHELF_BASE_URL');
-  if (configured.isNotEmpty) {
-    return configured.endsWith('/')
-        ? configured.substring(0, configured.length - 1)
-        : configured;
+/// Resolves the Shelf URL for the selected app flavour.
+String defaultShelfBaseUrl({
+  String? flavor = appFlavor,
+  String configured = const String.fromEnvironment('SHELF_BASE_URL'),
+}) {
+  final url = configured.trim();
+
+  if (flavor == 'production') {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      throw const PayoutServiceException(
+        'Production payouts require an HTTPS SHELF_BASE_URL.',
+        isRetryable: false,
+      );
+    }
+  }
+
+  if (url.isNotEmpty) {
+    return url.endsWith('/') ? url.substring(0, url.length - 1) : url;
   }
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     return 'http://10.0.2.2:8080';
