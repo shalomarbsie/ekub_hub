@@ -11,6 +11,7 @@ import 'package:ekub_hub/features/payouts/domain/payout_repository.dart';
 import 'package:ekub_hub/features/payouts/presentation/payout_draw_screen.dart';
 import 'package:ekub_hub/features/payouts/presentation/payout_providers.dart';
 import 'package:ekub_hub/main.dart';
+import 'package:ekub_hub/features/payouts/data/rest_payout_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,97 +53,31 @@ void main() {
       expect(merchantReadiness.pastDraws, hasLength(1));
     });
 
-    test('enforces organizer, contribution readiness, and single-draw guards', () {
-      final container = ProviderContainer.test();
-      final session = container.read(sessionProvider.notifier);
-      final payouts = container.read(payoutDrawsProvider.notifier);
-
-      expect(
-        () => payouts.runDraw(
-          equbId: DemoIds.merchantEqubId,
-          roundId: DemoIds.merchantRoundId,
-        ),
-        throwsA(isA<PayoutValidationException>()),
-      );
-
-      session.signInAsDemo(DemoIds.memberUserId);
-      expect(
-        () => payouts.runDraw(
-          equbId: DemoIds.merchantEqubId,
-          roundId: DemoIds.merchantRoundId,
-        ),
-        throwsA(isA<PayoutValidationException>()),
-      );
-
-      session.signInAsDemo(DemoIds.organizerUserId);
-      expect(
-        () => payouts.runDraw(
-          equbId: DemoIds.merchantEqubId,
-          roundId: DemoIds.merchantRoundId,
-        ),
-        throwsA(isA<PayoutValidationException>()),
-      );
-    });
-
     test(
-      'flips ready after contribution approval and executes draw once',
+      'enforces organizer, contribution readiness, and single-draw guards',
       () {
         final container = ProviderContainer.test();
         final session = container.read(sessionProvider.notifier);
-        final contributions = container.read(contributionsProvider.notifier);
         final payouts = container.read(payoutDrawsProvider.notifier);
 
+        expect(
+          () => payouts.runDraw(
+            equbId: DemoIds.merchantEqubId,
+            roundId: DemoIds.merchantRoundId,
+          ),
+          throwsA(isA<PayoutValidationException>()),
+        );
+
         session.signInAsDemo(DemoIds.memberUserId);
-        final pending = contributions.submitContributionForCurrentUser(
-          equbId: DemoIds.merchantEqubId,
-          roundId: DemoIds.merchantRoundId,
-          declaredAmount: 2000,
+        expect(
+          () => payouts.runDraw(
+            equbId: DemoIds.merchantEqubId,
+            roundId: DemoIds.merchantRoundId,
+          ),
+          throwsA(isA<PayoutValidationException>()),
         );
 
         session.signInAsDemo(DemoIds.organizerUserId);
-        expect(
-          container
-              .read(
-                payoutReadinessProvider((
-                  equbId: DemoIds.merchantEqubId,
-                  roundId: DemoIds.merchantRoundId,
-                )),
-              )!
-              .isReadyForDraw,
-          isFalse,
-        );
-
-        contributions.approveContribution(
-          equbId: DemoIds.merchantEqubId,
-          contributionId: pending.id,
-        );
-
-        final readyState = container.read(
-          payoutReadinessProvider((
-            equbId: DemoIds.merchantEqubId,
-            roundId: DemoIds.merchantRoundId,
-          )),
-        )!;
-        expect(readyState.isContributionComplete, isTrue);
-        expect(readyState.isReadyForDraw, isTrue);
-
-        final result = payouts.runDraw(
-          equbId: DemoIds.merchantEqubId,
-          roundId: DemoIds.merchantRoundId,
-        );
-        expect(result.selectedWinnerMemberId, DemoIds.merchantMemberMembershipId);
-
-        final postDraw = container.read(
-          payoutReadinessProvider((
-            equbId: DemoIds.merchantEqubId,
-            roundId: DemoIds.merchantRoundId,
-          )),
-        )!;
-        expect(postDraw.currentRoundDraw?.winnerName, 'Demo Member');
-        expect(postDraw.pastDraws, hasLength(2));
-        expect(postDraw.eligibleMembers, isEmpty);
-        expect(postDraw.isReadyForDraw, isFalse);
-
         expect(
           () => payouts.runDraw(
             equbId: DemoIds.merchantEqubId,
@@ -152,6 +87,72 @@ void main() {
         );
       },
     );
+
+    test('flips ready after contribution approval and executes draw once', () {
+      final container = ProviderContainer.test();
+      final session = container.read(sessionProvider.notifier);
+      final contributions = container.read(contributionsProvider.notifier);
+      final payouts = container.read(payoutDrawsProvider.notifier);
+
+      session.signInAsDemo(DemoIds.memberUserId);
+      final pending = contributions.submitContributionForCurrentUser(
+        equbId: DemoIds.merchantEqubId,
+        roundId: DemoIds.merchantRoundId,
+        declaredAmount: 2000,
+      );
+
+      session.signInAsDemo(DemoIds.organizerUserId);
+      expect(
+        container
+            .read(
+              payoutReadinessProvider((
+                equbId: DemoIds.merchantEqubId,
+                roundId: DemoIds.merchantRoundId,
+              )),
+            )!
+            .isReadyForDraw,
+        isFalse,
+      );
+
+      contributions.approveContribution(
+        equbId: DemoIds.merchantEqubId,
+        contributionId: pending.id,
+      );
+
+      final readyState = container.read(
+        payoutReadinessProvider((
+          equbId: DemoIds.merchantEqubId,
+          roundId: DemoIds.merchantRoundId,
+        )),
+      )!;
+      expect(readyState.isContributionComplete, isTrue);
+      expect(readyState.isReadyForDraw, isTrue);
+
+      final result = payouts.runDraw(
+        equbId: DemoIds.merchantEqubId,
+        roundId: DemoIds.merchantRoundId,
+      );
+      expect(result.selectedWinnerMemberId, DemoIds.merchantMemberMembershipId);
+
+      final postDraw = container.read(
+        payoutReadinessProvider((
+          equbId: DemoIds.merchantEqubId,
+          roundId: DemoIds.merchantRoundId,
+        )),
+      )!;
+      expect(postDraw.currentRoundDraw?.winnerName, 'Demo Member');
+      expect(postDraw.pastDraws, hasLength(2));
+      expect(postDraw.eligibleMembers, isEmpty);
+      expect(postDraw.isReadyForDraw, isFalse);
+
+      expect(
+        () => payouts.runDraw(
+          equbId: DemoIds.merchantEqubId,
+          roundId: DemoIds.merchantRoundId,
+        ),
+        throwsA(isA<PayoutValidationException>()),
+      );
+    });
 
     test('resets eligible rotation turns once all active members have won', () {
       final repo = InMemoryPayoutRepository(
@@ -314,6 +315,43 @@ void main() {
   });
 
   group('PayoutDrawScreen REST mode widget tests', () {
+    testWidgets('shows the production configuration error without Retry', (
+      tester,
+    ) async {
+      final container = ProviderContainer.test(
+        overrides: [
+          useRestPayoutsProvider.overrideWithValue(true),
+          payoutAuthTokenGetterProvider.overrideWithValue(() async => 'tok'),
+          shelfBaseUrlProvider.overrideWith(
+            (ref) => defaultShelfBaseUrl(flavor: 'production', configured: ''),
+          ),
+        ],
+      );
+      container
+          .read(sessionProvider.notifier)
+          .signInAsDemo(DemoIds.organizerUserId);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: PayoutDrawScreen(
+                equbId: DemoIds.merchantEqubId,
+                roundId: DemoIds.merchantRoundId,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Production payouts require an HTTPS SHELF_BASE_URL.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('payout-retry-button')), findsNothing);
+    });
     testWidgets(
       'shows loading, retryable error, recovers on Retry, and executes draw',
       (tester) async {

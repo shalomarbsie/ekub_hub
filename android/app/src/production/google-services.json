@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "61345952874",
+    "project_id": "ekub-hub-ab37a",
+    "storage_bucket": "ekub-hub-ab37a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:61345952874:android:7304d9ae3271b6b5464613",
+        "android_client_info": {
+          "package_name": "com.ekubhub.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAjn1UCQ_pPwie2v5mAb9aX4gOJ3zhg80A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:61345952874:android:62c680474d3011c3464613",
+        "android_client_info": {
+          "package_name": "com.ekubhub.app.dev"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAjn1UCQ_pPwie2v5mAb9aX4gOJ3zhg80A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:61345952874:android:18df1f78148f7aa5464613",
+        "android_client_info": {
+          "package_name": "com.example.ekub_hub"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAjn1UCQ_pPwie2v5mAb9aX4gOJ3zhg80A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,23 +1,4 @@
 {
-  "flutter": {
-    "platforms": {
-      "android": {
-        "default": {
-          "projectId": "ekub-hub-ab37a",
-          "appId": "1:61345952874:android:18df1f78148f7aa5464613",
-          "fileOutput": "android/app/google-services.json"
-        }
-      },
-      "dart": {
-        "lib/firebase_options.dart": {
-          "projectId": "ekub-hub-ab37a",
-          "configurations": {
-            "android": "1:61345952874:android:18df1f78148f7aa5464613"
-          }
-        }
-      }
-    }
-  },
   "firestore": {
     "rules": "firestore.rules"
   },

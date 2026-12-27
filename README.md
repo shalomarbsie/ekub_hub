@@ -66,21 +66,47 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 dart run bin/server.dart
 - Health check: `http://127.0.0.1:8080/health` → `{"status":"ok"}`
 - Optional standalone demo mode (no Firebase emulator needed): `dart run bin/server.dart --in-memory`
 
-### 4. Terminal 3 — Run the Flutter app on Android
+### 4. Terminal 3 — Run the development flavour on Android
 
-Launch an Android emulator (or connect a USB device), check its device ID, and run with the emulator flag:
+Start an Android emulator and check its device ID. From the repository root,
+run the development flavour with the ID shown by `flutter devices`:
 
 ```sh
-flutter emulators --launch <emulator-name>
 flutter devices
-flutter run -d <android-device-id> --dart-define=USE_FIREBASE_EMULATOR=true
+flutter run --flavor development -d <android-device-id>
 ```
 
-Optional overrides:
-- `--dart-define=FIREBASE_EMULATOR_HOST=10.0.2.2` (default on Android emulator; use your machine's LAN IP for a physical phone)
-- `--dart-define=SHELF_BASE_URL=http://10.0.2.2:8080` (default on Android emulator; `http://127.0.0.1:8080` on non-Android)
+The launcher shows **Ekub Hub Dev** (`com.ekubhub.app.dev`). The app connects
+to the local Firebase Auth and Firestore emulators on ports `9099` and `8081`,
+and to local Shelf on port `8080`. From an Android emulator, the host machine
+is available at `10.0.2.2`.
 
-Without `--dart-define=USE_FIREBASE_EMULATOR=true`, the app connects to the live Firebase project `ekub-hub-ab37a`.
+If your local setup uses different addresses, pass
+`--dart-define=FIREBASE_EMULATOR_HOST=<host>` or
+`--dart-define=SHELF_BASE_URL=<url>` to `flutter run`.
+
+### 5. Run the production flavour for a smoke test
+
+The production app appears as **Ekub Hub** (`com.ekubhub.app`) and uses live
+Firebase in the `ekub-hub-ab37a` project. Use a dedicated test account.
+
+```sh
+flutter run --flavor production -d <android-device-id>
+```
+
+To verify live Firebase, confirm that the test account appears in the Firebase
+Console under Authentication and has a matching `users/{uid}` document in
+Firestore.
+
+Production payouts require the hosted HTTPS Shelf base URL. Once it is
+available, supply it when launching the app:
+
+```sh
+flutter run --flavor production -d <android-device-id> --dart-define=SHELF_BASE_URL=https://<shelf-host>
+```
+
+With the URL missing or invalid, Payout & Draw shows a configuration message.
+You can still verify live Firebase sign-in and profile creation.
 
 ---
 
@@ -129,6 +155,11 @@ dart pub get
 dart analyze --fatal-infos
 dart test
 ```
+
+GitHub Actions runs the Flutter app and Shelf server checks on pull requests
+targeting `main`, pushes to `main`, and pushes of the `final` tag. The Flutter
+job uses Flutter `3.47.7` and uploads `coverage/lcov.info` as the
+`flutter-coverage` artifact.
 
 *(Note: `test/` runs with fake/in-memory repositories and a local SQLite temp file for Drift, so tests pass without starting Firebase emulators or Shelf.)*
 
