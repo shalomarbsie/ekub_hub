@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../ai_summary/presentation/ai_rules_assistant_card.dart';
 import '../../contributions/presentation/contribution_providers.dart';
 import '../domain/cycle_period.dart';
 import '../domain/equb_group.dart';
@@ -185,10 +186,6 @@ class EqubDetailsScreen extends ConsumerWidget {
                   : 'Round ${targetRound.periodNumber} • Completed',
             ),
             const SizedBox(height: 12),
-            if (aiSummary != null) ...[
-              _AiSummaryCard(summary: aiSummary),
-              const SizedBox(height: 12),
-            ],
             if (viewState.isActiveMember &&
                 (activeRoundId != null || payoutRoundId != null)) ...[
               Card(
@@ -221,6 +218,15 @@ class EqubDetailsScreen extends ConsumerWidget {
                       ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (aiSummary != null) ...[
+              AiRulesAssistantCard(
+                equb: group,
+                round: targetRound,
+                localSummary: aiSummary,
+                isOffline: viewState.isFromCache,
               ),
               const SizedBox(height: 16),
             ],
@@ -365,58 +371,6 @@ class _GroupInfoCard extends StatelessWidget {
                 Chip(label: Text('$activeMemberCount / ${group.memberLimit} members')),
                 if (roundSummary != null) Chip(label: Text(roundSummary!)),
               ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AiSummaryCard extends StatelessWidget {
-  const _AiSummaryCard({required this.summary});
-
-  final String summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      color: theme.colorScheme.secondaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.auto_awesome,
-                  size: 20,
-                  color: theme.colorScheme.onSecondaryContainer,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'AI Summary',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: theme.colorScheme.onSecondaryContainer,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  'Sample',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSecondaryContainer,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              summary,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSecondaryContainer,
-              ),
             ),
           ],
         ),

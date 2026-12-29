@@ -46,6 +46,7 @@ class RestPayoutRepository implements PayoutRepository {
     required String baseUrl,
     http.Client? client,
     this.timeout = const Duration(seconds: 10),
+    this.flavor = appFlavor,
   }) : _baseUrl = baseUrl.endsWith('/')
            ? baseUrl.substring(0, baseUrl.length - 1)
            : baseUrl,
@@ -54,13 +55,16 @@ class RestPayoutRepository implements PayoutRepository {
   final String _baseUrl;
   final http.Client _client;
   final Duration timeout;
+  final String? flavor;
 
   Map<String, String> _headers({String? userId, String? authToken}) {
+    final allowDevHeader = flavor != 'production';
     return {
       'content-type': 'application/json',
       if (authToken != null && authToken.isNotEmpty)
         'authorization': 'Bearer $authToken',
-      if (userId != null && userId.isNotEmpty) 'x-user-id': userId,
+      if (allowDevHeader && userId != null && userId.isNotEmpty)
+        'x-user-id': userId,
     };
   }
 
