@@ -34,7 +34,7 @@ class JoinState {
     this.outcome,
     this.errorMessage,
     this.previewEqub,
-    this.previewActiveCount = 0,
+    this.previewActiveCount,
   });
 
   final String inviteCode;
@@ -45,7 +45,7 @@ class JoinState {
   final JoinOutcome? outcome;
   final String? errorMessage;
   final EqubGroup? previewEqub;
-  final int previewActiveCount;
+  final int? previewActiveCount;
 }
 
 final invitationRepositoryProvider = Provider<InvitationRepository>((ref) {
@@ -102,13 +102,10 @@ class JoinController extends Notifier<JoinState> {
       }
       final equb =
           preview?.equb ??
-          (preview == null ? null : ref.read(equbProvider(preview.invitation.equbId)));
-      final activeCount = equb == null
-          ? 0
-          : ref
-                .read(membershipsForEqubProvider(equb.id))
-                .where((m) => m.status == MembershipStatus.active)
-                .length;
+          (preview == null
+              ? null
+              : ref.read(equbProvider(preview.invitation.equbId)));
+      final activeCount = equb == null ? null : _readableActiveCount(equb.id);
       state = JoinState(
         inviteCode: rawValue,
         previewEqub: equb,
@@ -124,6 +121,22 @@ class JoinController extends Notifier<JoinState> {
         errorMessage: 'Could not look up invite code: $error',
       );
     }
+  }
+
+  /// Returns the active member count only when the caller can actually read
+  /// the Equb's roster; returns `null` when unavailable/denied so the UI never
+  /// shows a misleading `0/N`.
+  int? _readableActiveCount(String equbId) {
+    final memberships = ref
+        .read(equbMembershipsStreamProvider(equbId))
+        .asData
+        ?.value;
+    if (memberships == null || memberships.isEmpty) {
+      return null;
+    }
+    return memberships
+        .where((m) => m.status == MembershipStatus.active)
+        .length;
   }
 
   Future<String?> scanInvite() async {
@@ -274,6 +287,18 @@ class JoinController extends Notifier<JoinState> {
         return _finish(JoinOutcome.notFound, clearPreview: true);
       }
 
+      final knownEqub = preview.equb ?? state.previewEqub;
+      final readableCount = _readableActiveCount(preview.invitation.equbId);
+      if (knownEqub != null &&
+          readableCount != null &&
+          readableCount >= knownEqub.memberLimit) {
+        return _finish(
+          JoinOutcome.equbFull,
+          previewEqub: knownEqub,
+          previewActiveCount: readableCount,
+        );
+      }
+
       await ref
           .read(equbRepositoryProvider)
           .requestMembershipAsync(
@@ -286,8 +311,8 @@ class JoinController extends Notifier<JoinState> {
 
       return _finish(
         JoinOutcome.requested,
-        previewEqub: preview.equb ?? state.previewEqub,
-        previewActiveCount: state.previewActiveCount,
+        previewEqub: knownEqub,
+        previewActiveCount: readableCount ?? state.previewActiveCount,
       );
     } on MembershipRequestException catch (error) {
       final outcome = switch (error.code) {
@@ -337,7 +362,10 @@ class JoinController extends Notifier<JoinState> {
     bool clearPreview = false,
   }) {
     final fallback = clearPreview || ref.read(firebaseAuthEnabledProvider)
-        ? (equb: clearPreview ? null : state.previewEqub, activeCount: clearPreview ? 0 : state.previewActiveCount)
+        ? (
+            equb: clearPreview ? null : state.previewEqub,
+            activeCount: clearPreview ? null : state.previewActiveCount,
+          )
         : _resolvePreview(state.inviteCode);
     state = JoinState(
       inviteCode: state.inviteCode,

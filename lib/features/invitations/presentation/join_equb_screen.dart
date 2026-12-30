@@ -128,9 +128,13 @@ class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen> {
                   Text(equb.title, style: theme.textTheme.titleMedium),
                   const SizedBox(height: 4),
                   Text(
-                    '${equb.contributionAmount} ETB • '
-                    '${_frequencyLabel(equb.frequency)} • '
-                    '${joinState.previewActiveCount}/${equb.memberLimit} members',
+                    joinState.previewActiveCount == null
+                        ? '${equb.contributionAmount} ETB • '
+                              '${_frequencyLabel(equb.frequency)} • '
+                              'Up to ${equb.memberLimit} members'
+                        : '${equb.contributionAmount} ETB • '
+                              '${_frequencyLabel(equb.frequency)} • '
+                              '${joinState.previewActiveCount}/${equb.memberLimit} members',
                     style: theme.textTheme.bodyMedium,
                   ),
                   if (equb.description.isNotEmpty) ...[

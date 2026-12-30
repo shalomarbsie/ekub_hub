@@ -197,6 +197,27 @@ class FirestoreEqubRepository implements EqubRepository {
       );
     }
 
+    try {
+      final equbSnap = await _equbs.doc(equbId).get();
+      final equbData = equbSnap.data();
+      if (equbSnap.exists && equbData != null) {
+        final memberLimit = (equbData['memberLimit'] as num?)?.toInt();
+        final memberUids = equbData['memberUids'];
+        if (memberLimit != null &&
+            memberUids is List &&
+            memberUids.length >= memberLimit) {
+          throw const MembershipRequestException(
+            'equb_full',
+            'This Equb has reached its member limit.',
+          );
+        }
+      }
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied') {
+        rethrow;
+      }
+    }
+
     await membershipRef.set({
       'equbId': equbId,
       'userId': userId,

@@ -335,6 +335,186 @@ void main() {
         contains('Could not send join request'),
       );
     });
+
+    test(
+      'omits active member count when roster is denied (never shows 0/N)',
+      () async {
+        final store = _FakeFirestore();
+        final equbRepo = FirestoreEqubRepository(store);
+        final inviteRepo = FirestoreInvitationRepository(store);
+        final auth = _FakeAuthRepository();
+        final prospect = User(
+          id: 'uid-prospect',
+          fullName: 'Prospect User',
+          email: 'prospect@example.test',
+          phone: '+251900000099',
+          createdAt: DateTime.utc(2026, 12, 30),
+        );
+        final profiles = _FakeProfileRepository({prospect.id: prospect});
+        addTearDown(auth.dispose);
+
+        await equbRepo.createEqubAsync(
+          title: 'Occupied Equb',
+          contributionAmount: 1000,
+          frequency: EqubFrequency.weekly,
+          memberLimit: 4,
+          organizerId: 'uid-org',
+          startDate: DateTime.utc(2026, 12, 30),
+          inviteCode: 'OCCU01',
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            firebaseAuthEnabledProvider.overrideWithValue(true),
+            authRepositoryProvider.overrideWithValue(auth),
+            profileRepositoryProvider.overrideWithValue(profiles),
+            equbRepositoryProvider.overrideWithValue(equbRepo),
+            invitationRepositoryProvider.overrideWithValue(inviteRepo),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.listen(authSessionProvider, (_, _) {});
+        container.listen(activeUserProvider, (_, _) {});
+        await container.pump();
+        await auth.signIn(email: prospect.email, password: 'pw');
+        await container.pump();
+        await container.read(profileByUidProvider(prospect.id).future);
+        await container.pump();
+
+        final controller = container.read(joinControllerProvider.notifier);
+        controller.setInviteCode('OCCU01');
+        await container.pump();
+        await pumpEventQueue();
+
+        final state = container.read(joinControllerProvider);
+        expect(state.previewEqub?.title, 'Occupied Equb');
+        expect(state.previewActiveCount, isNull);
+      },
+    );
+
+    test(
+      'full Equb rejects join request without writing a pending membership',
+      () async {
+        final store = _FakeFirestore();
+        final equbRepo = FirestoreEqubRepository(store);
+        final inviteRepo = FirestoreInvitationRepository(store);
+        final auth = _FakeAuthRepository();
+        final prospect = User(
+          id: 'uid-prospect',
+          fullName: 'Prospect User',
+          email: 'prospect@example.test',
+          phone: '+251900000099',
+          createdAt: DateTime.utc(2026, 12, 30),
+        );
+        final profiles = _FakeProfileRepository({prospect.id: prospect});
+        addTearDown(auth.dispose);
+
+        final group = await equbRepo.createEqubAsync(
+          title: 'Full Equb',
+          contributionAmount: 1000,
+          frequency: EqubFrequency.weekly,
+          memberLimit: 2,
+          organizerId: 'uid-org',
+          startDate: DateTime.utc(2026, 12, 30),
+          inviteCode: 'FULL02',
+        );
+        // Simulate a full group (2/2 members in memberUids).
+        store.docs['equbs/${group.id}']!['memberUids'] = [
+          'uid-org',
+          'uid-member-2',
+        ];
+
+        await expectLater(
+          () => equbRepo.requestMembershipAsync(
+            equbId: group.id,
+            userId: prospect.id,
+            inviteCode: 'FULL02',
+          ),
+          throwsA(
+            isA<MembershipRequestException>().having(
+              (e) => e.code,
+              'code',
+              'equb_full',
+            ),
+          ),
+        );
+        expect(
+          store.docs.containsKey('equbs/${group.id}/memberships/${prospect.id}'),
+          isFalse,
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            firebaseAuthEnabledProvider.overrideWithValue(true),
+            authRepositoryProvider.overrideWithValue(auth),
+            profileRepositoryProvider.overrideWithValue(profiles),
+            equbRepositoryProvider.overrideWithValue(equbRepo),
+            invitationRepositoryProvider.overrideWithValue(inviteRepo),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.listen(authSessionProvider, (_, _) {});
+        container.listen(activeUserProvider, (_, _) {});
+        await container.pump();
+        await pumpEventQueue();
+        await auth.signIn(email: prospect.email, password: 'pw');
+        await container.pump();
+        await container.read(profileByUidProvider(prospect.id).future);
+        await container.pump();
+        expect(container.read(activeUserProvider)?.id, prospect.id);
+
+        final controller = container.read(joinControllerProvider.notifier);
+        controller.setInviteCode('FULL02');
+        await pumpEventQueue();
+        expect(await controller.submitAsync(), JoinOutcome.equbFull);
+        expect(
+          store.docs.containsKey('equbs/${group.id}/memberships/${prospect.id}'),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'FirestoreEqubRepository propagates commit and read errors',
+      () async {
+        final store = _FakeFirestore();
+        final equbRepo = FirestoreEqubRepository(store);
+
+        store.nextCommitError = FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'permission-denied',
+        );
+        await expectLater(
+          () => equbRepo.createEqubAsync(
+            title: 'Blocked Equb',
+            contributionAmount: 1000,
+            frequency: EqubFrequency.weekly,
+            memberLimit: 4,
+            organizerId: 'uid-org',
+            startDate: DateTime.utc(2026, 12, 30),
+            inviteCode: 'BLCK01',
+          ),
+          throwsA(isA<FirebaseException>()),
+        );
+        expect(store.docs, isEmpty);
+
+        store.nextCommitError = null;
+        store.nextGetError = FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'unavailable',
+        );
+        await expectLater(
+          () => equbRepo.requestMembershipAsync(
+            equbId: 'equb-1',
+            userId: 'uid-prospect',
+            inviteCode: 'BLCK01',
+          ),
+          throwsA(isA<FirebaseException>()),
+        );
+      },
+    );
   });
 }
 
@@ -405,6 +585,8 @@ class _FakeProfileRepository implements ProfileRepository {
 
 class _FakeFirestore extends Fake implements FirebaseFirestore {
   final Map<String, Map<String, dynamic>> docs = {};
+  FirebaseException? nextGetError;
+  FirebaseException? nextCommitError;
   int batchCommits = 0;
   int _autoId = 1;
 
@@ -462,6 +644,7 @@ class _FakeDocumentRef extends Fake
   Future<DocumentSnapshot<Map<String, dynamic>>> get([
     GetOptions? options,
   ]) async {
+    if (_store.nextGetError != null) throw _store.nextGetError!;
     return _FakeDocumentSnapshot(_id, _store.docs[_path]);
   }
 
@@ -524,6 +707,7 @@ class _FakeWriteBatch extends Fake implements WriteBatch {
 
   @override
   Future<void> commit() async {
+    if (_store.nextCommitError != null) throw _store.nextCommitError!;
     for (final op in _ops) {
       op();
     }
