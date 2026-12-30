@@ -38,7 +38,13 @@ final payoutAuthTokenGetterProvider = Provider<Future<String?> Function()>((
     if (!firebaseEnabled) {
       return null;
     }
-    return firebase.FirebaseAuth.instance.currentUser?.getIdToken();
+    try {
+      return await firebase.FirebaseAuth.instance.currentUser?.getIdToken();
+    } on firebase.FirebaseException {
+      throw const PayoutValidationException(
+        'Your sign-in session expired. Please sign out and sign in again.',
+      );
+    }
   };
 });
 
@@ -195,8 +201,8 @@ final payoutReadinessRemoteProvider = FutureProvider.autoDispose
       );
     }, retry: (_, _) => null);
 
-final payoutReadinessAsyncProvider =
-    Provider.family<AsyncValue<PayoutReadiness?>, EqubRoundKey>((ref, key) {
+final payoutReadinessAsyncProvider = Provider.autoDispose
+    .family<AsyncValue<PayoutReadiness?>, EqubRoundKey>((ref, key) {
       if (ref.watch(useRestPayoutsProvider)) {
         return ref.watch(payoutReadinessRemoteProvider(key));
       }

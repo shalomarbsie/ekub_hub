@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:shelf/shelf.dart';
 
+import 'ai_summary_service.dart';
 import 'payout_service.dart';
 import 'store.dart';
+import 'token_verifier.dart';
 
 const _corsHeaders = <String, String>{
   'access-control-allow-origin': '*',
@@ -11,24 +13,32 @@ const _corsHeaders = <String, String>{
   'access-control-allow-headers': 'content-type, authorization, x-user-id',
 };
 
-/// Creates the Shelf [Handler] for the Ekub Hub payout REST service.
+/// Creates the Shelf [Handler] for the Ekub Hub payout and AI summary service.
 ///
-/// When [allowDevUserHeader] is `true` (emulator or in-memory mode), requests
-/// may identify the caller using `X-User-Id` if no Bearer JWT is provided.
+/// In production, supply a [FirebaseRestTokenVerifier] via [tokenVerifier] so
+/// every protected route cryptographically verifies Firebase ID tokens and
+/// rejects `X-User-Id`.
 ///
-/// NOTE on JWT verification: pure Dart without a JWKS/Admin SDK package does
-/// not verify the RS256 signature here. We always check token expiry (`exp`)
-/// when present and, when [expectedProjectId] is provided in live mode, also
-/// check `aud` and `iss` against that Firebase project. Cryptographic
-/// verification is enforced by Firestore security rules when the Bearer token
-/// is forwarded on every Firestore REST read and write.
+/// When [tokenVerifier] is omitted, falls back to [DevTokenVerifier] using
+/// [allowDevUserHeader], [expectedProjectId], and [now] for local emulator and
+/// unit-test usage.
 Handler createPayoutHandler(
   PayoutService service, {
   bool allowDevUserHeader = false,
   String? expectedProjectId,
   DateTime Function()? now,
+  TokenVerifier? tokenVerifier,
+  ServerAiSummaryService? aiSummaryService,
+  String mode = 'dev',
 }) {
-  final clock = now ?? () => DateTime.now().toUtc();
+  final verifier =
+      tokenVerifier ??
+      DevTokenVerifier(
+        allowDevUserHeader: allowDevUserHeader,
+        expectedProjectId: expectedProjectId,
+        now: now,
+      );
+
   return (Request request) async {
     if (request.method == 'OPTIONS') {
       return Response.ok('', headers: _corsHeaders);
@@ -40,7 +50,11 @@ Handler createPayoutHandler(
       if (request.method == 'GET' &&
           segments.length == 1 &&
           segments[0] == 'health') {
-        return _json(200, {'status': 'ok'});
+        return _json(200, {
+          'status': 'ok',
+          'mode': mode,
+          'aiConfigured': aiSummaryService?.isConfigured ?? false,
+        });
       }
 
       if (segments.length == 3 && segments[0] == 'equbs') {
@@ -48,16 +62,15 @@ Handler createPayoutHandler(
         final action = segments[2];
 
         if (equbId.isEmpty) {
-          throw const ApiException(400, 'invalid_equb_id', 'Equb ID is required.');
+          throw const ApiException(
+            400,
+            'invalid_equb_id',
+            'Equb ID is required.',
+          );
         }
 
         if (request.method == 'GET' && action == 'readiness') {
-          final auth = _extractCaller(
-            request,
-            allowDevUserHeader: allowDevUserHeader,
-            expectedProjectId: expectedProjectId,
-            now: clock(),
-          );
+          final auth = await verifier.verify(request);
           final roundId = request.url.queryParameters['roundId'];
           final readiness = await service.getReadiness(
             equbId: equbId,
@@ -69,12 +82,7 @@ Handler createPayoutHandler(
         }
 
         if (request.method == 'GET' && action == 'draws') {
-          final auth = _extractCaller(
-            request,
-            allowDevUserHeader: allowDevUserHeader,
-            expectedProjectId: expectedProjectId,
-            now: clock(),
-          );
+          final auth = await verifier.verify(request);
           final history = await service.getDrawHistory(
             equbId: equbId,
             callerUid: auth.uid,
@@ -86,12 +94,7 @@ Handler createPayoutHandler(
         }
 
         if (request.method == 'POST' && action == 'draw') {
-          final auth = _extractCaller(
-            request,
-            allowDevUserHeader: allowDevUserHeader,
-            expectedProjectId: expectedProjectId,
-            now: clock(),
-          );
+          final auth = await verifier.verify(request);
           final roundId = await _readRoundId(request);
           final result = await service.executeDraw(
             equbId: equbId,
@@ -103,6 +106,27 @@ Handler createPayoutHandler(
             'draw': result.draw.toJson(),
             'readiness': result.readiness.toJson(),
           });
+        }
+
+        if (request.method == 'POST' && action == 'ai-summary') {
+          final auth = await verifier.verify(request);
+          final aiService = aiSummaryService;
+          if (aiService == null) {
+            throw const ApiException(
+              503,
+              'ai_not_configured',
+              'AI rules summary is not configured on this server.',
+            );
+          }
+          final body = await _readJsonObject(request);
+          final input = ServerAiRulesInput.fromJson(body);
+          final summary = await aiService.summarizeRules(
+            equbId: equbId,
+            input: input,
+            callerUid: auth.uid,
+            authToken: auth.token,
+          );
+          return _json(200, summary.toJson());
         }
       }
 
@@ -131,13 +155,13 @@ Handler createPayoutHandler(
   };
 }
 
-Future<String> _readRoundId(Request request) async {
+Future<Map<String, dynamic>> _readJsonObject(Request request) async {
   final raw = await request.readAsString();
   if (raw.trim().isEmpty) {
     throw const ApiException(
       400,
       'invalid_request',
-      'Request body must include roundId.',
+      'Request body must be a non-empty JSON object.',
     );
   }
   final decoded = jsonDecode(raw);
@@ -148,6 +172,11 @@ Future<String> _readRoundId(Request request) async {
       'Request body must be a JSON object.',
     );
   }
+  return decoded;
+}
+
+Future<String> _readRoundId(Request request) async {
+  final decoded = await _readJsonObject(request);
   final roundId = decoded['roundId'];
   if (roundId is! String || roundId.trim().isEmpty) {
     throw const ApiException(
@@ -157,103 +186,6 @@ Future<String> _readRoundId(Request request) async {
     );
   }
   return roundId.trim();
-}
-
-({String uid, String? token}) _extractCaller(
-  Request request, {
-  required bool allowDevUserHeader,
-  required String? expectedProjectId,
-  required DateTime now,
-}) {
-  final authHeader = request.headers['authorization'];
-  if (authHeader != null && authHeader.toLowerCase().startsWith('bearer ')) {
-    final token = authHeader.substring(7).trim();
-    if (token.isNotEmpty) {
-      final uid = _decodeAndValidateJwtUid(
-        token,
-        expectedProjectId: expectedProjectId,
-        now: now,
-      );
-      if (uid != null && uid.isNotEmpty) {
-        return (uid: uid, token: token);
-      }
-      throw const ApiException(
-        401,
-        'invalid_token',
-        'Authorization bearer token could not be decoded.',
-      );
-    }
-  }
-
-  if (allowDevUserHeader) {
-    final devUid = request.headers['x-user-id']?.trim();
-    if (devUid != null && devUid.isNotEmpty) {
-      return (uid: devUid, token: null);
-    }
-  }
-
-  throw const ApiException(
-    401,
-    'unauthenticated',
-    'Authentication required. Provide a Firebase ID token or X-User-Id in dev mode.',
-  );
-}
-
-String? _decodeAndValidateJwtUid(
-  String token, {
-  required String? expectedProjectId,
-  required DateTime now,
-}) {
-  final parts = token.split('.');
-  if (parts.length != 3) {
-    return null;
-  }
-  Map<String, dynamic> payload;
-  try {
-    final normalized = base64Url.normalize(parts[1]);
-    final decoded = jsonDecode(utf8.decode(base64Url.decode(normalized)));
-    if (decoded is! Map<String, dynamic>) {
-      return null;
-    }
-    payload = decoded;
-  } on FormatException {
-    return null;
-  }
-
-  final exp = payload['exp'];
-  if (exp != null) {
-    if (exp is! num) {
-      throw const ApiException(
-        401,
-        'invalid_token',
-        'Authorization bearer token has an invalid expiry claim.',
-      );
-    }
-    final nowSeconds = now.toUtc().millisecondsSinceEpoch ~/ 1000;
-    if (exp.toInt() <= nowSeconds) {
-      throw const ApiException(
-        401,
-        'token_expired',
-        'Authorization bearer token has expired. Sign in again and retry.',
-      );
-    }
-  }
-
-  if (expectedProjectId != null && expectedProjectId.isNotEmpty) {
-    final aud = payload['aud'];
-    final iss = payload['iss'];
-    final expectedIssuer = 'https://securetoken.google.com/$expectedProjectId';
-    if (aud != expectedProjectId || iss != expectedIssuer) {
-      throw const ApiException(
-        401,
-        'invalid_token',
-        'Authorization bearer token does not match this Firebase project.',
-      );
-    }
-  }
-
-  final uid = payload['user_id'] ?? payload['sub'];
-  return uid is String && uid.isNotEmpty ? uid : null;
 }
 
 Response _json(int statusCode, Map<String, dynamic> body) {

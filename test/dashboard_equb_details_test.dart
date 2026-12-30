@@ -32,7 +32,7 @@ void main() {
       expect(find.text('Round 3 • Open'), findsOneWidget);
 
       expect(find.text('AI Summary'), findsOneWidget);
-      expect(find.text('Sample'), findsOneWidget);
+      expect(find.text('Local summary'), findsOneWidget);
       expect(
         find.text(
           'Round 3 is open: 1 of 2 active members have paid (2000 of 4000 ETB). 1 contribution(s) remaining.',

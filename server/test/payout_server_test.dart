@@ -62,7 +62,8 @@ void main() {
   test('GET /health returns 200 ok', () async {
     final response = await handler(req('GET', '/health'));
     expect(response.statusCode, 200);
-    expect(await readJson(response), {'status': 'ok'});
+    final body = await readJson(response);
+    expect(body['status'], 'ok');
   });
 
   test('requires authentication and active membership', () async {

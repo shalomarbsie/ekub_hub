@@ -418,12 +418,123 @@ void main() {
         expect(fakeRepo.executeDrawCalls, 1);
       },
     );
+
+    testWidgets(
+      're-fetches fresh readiness when reopening screen after approval',
+      (tester) async {
+        final fakeRepo = _FakeRestPayoutRepository();
+        final container = ProviderContainer.test(
+          overrides: [
+            useRestPayoutsProvider.overrideWithValue(true),
+            payoutRepositoryProvider.overrideWithValue(fakeRepo),
+            payoutAuthTokenGetterProvider.overrideWithValue(() async => 'tok'),
+          ],
+        );
+        container
+            .read(sessionProvider.notifier)
+            .signInAsDemo(DemoIds.organizerUserId);
+
+        // First visit: 0 of 1 approved (waiting).
+        fakeRepo.pendingReadiness.complete(_waitingSingleMemberSnapshot());
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: PayoutDrawScreen(
+                  equbId: DemoIds.merchantEqubId,
+                  roundId: DemoIds.merchantRoundId,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Waiting for contributions'), findsOneWidget);
+        expect(fakeRepo.fetchReadinessCalls, 1);
+
+        // Navigate away (disposes PayoutDrawScreen and autoDispose providers).
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: Scaffold(body: SizedBox())),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Contribution gets approved, then user reopens PayoutDrawScreen.
+        fakeRepo.pendingReadiness = Completer<PayoutReadiness>()
+          ..complete(_readyMerchantSnapshot());
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: PayoutDrawScreen(
+                  equbId: DemoIds.merchantEqubId,
+                  roundId: DemoIds.merchantRoundId,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(fakeRepo.fetchReadinessCalls, 2);
+        expect(find.text('Ready for draw'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'surfaces clear session-expired message when auth token refresh fails',
+      (tester) async {
+        final fakeRepo = _FakeRestPayoutRepository();
+        final container = ProviderContainer.test(
+          overrides: [
+            useRestPayoutsProvider.overrideWithValue(true),
+            payoutRepositoryProvider.overrideWithValue(fakeRepo),
+            payoutAuthTokenGetterProvider.overrideWithValue(
+              () async => throw const PayoutValidationException(
+                'Your sign-in session expired. Please sign out and sign in again.',
+              ),
+            ),
+          ],
+        );
+        container
+            .read(sessionProvider.notifier)
+            .signInAsDemo(DemoIds.organizerUserId);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: PayoutDrawScreen(
+                  equbId: DemoIds.merchantEqubId,
+                  roundId: DemoIds.merchantRoundId,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'Your sign-in session expired. Please sign out and sign in again.',
+          ),
+          findsOneWidget,
+        );
+        expect(fakeRepo.fetchReadinessCalls, 0);
+      },
+    );
   });
 }
 
 class _FakeRestPayoutRepository implements PayoutRepository {
   Completer<PayoutReadiness> pendingReadiness = Completer<PayoutReadiness>();
   PayoutReadiness? nextReadiness;
+  int fetchReadinessCalls = 0;
   int executeDrawCalls = 0;
 
   @override
@@ -432,7 +543,10 @@ class _FakeRestPayoutRepository implements PayoutRepository {
     required String roundId,
     String? userId,
     String? authToken,
-  }) => pendingReadiness.future;
+  }) {
+    fetchReadinessCalls++;
+    return pendingReadiness.future;
+  }
 
   @override
   Future<PayoutDraw> executeDrawAsync({
@@ -479,6 +593,31 @@ class _FakeRestPayoutRepository implements PayoutRepository {
 
   @override
   List<PayoutDraw> getDrawsForEqub(String equbId) => const [];
+}
+
+PayoutReadiness _waitingSingleMemberSnapshot() {
+  return const PayoutReadiness(
+    totalActiveMembers: 1,
+    approvedCount: 0,
+    pendingCount: 0,
+    rejectedCount: 0,
+    notSubmittedCount: 1,
+    isContributionComplete: false,
+    eligibleMembers: [
+      PayoutMemberInfo(
+        membership: Membership(
+          id: DemoIds.merchantOrganizerMembershipId,
+          equbId: DemoIds.merchantEqubId,
+          userId: DemoIds.organizerUserId,
+          role: MembershipRole.organizer,
+          status: MembershipStatus.active,
+        ),
+        memberName: 'Demo Organizer',
+        hasWonInCycle: false,
+      ),
+    ],
+    pastDraws: [],
+  );
 }
 
 PayoutReadiness _readyMerchantSnapshot() {

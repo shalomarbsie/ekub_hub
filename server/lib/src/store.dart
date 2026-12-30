@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -318,11 +320,13 @@ class FirestoreRestDataStore implements EqubDataStore {
     required this.projectId,
     this.emulatorHost,
     http.Client? client,
+    this.timeout = const Duration(seconds: 10),
   }) : _client = client ?? http.Client();
 
   final String projectId;
   final String? emulatorHost;
   final http.Client _client;
+  final Duration timeout;
 
   bool get isEmulator => emulatorHost != null && emulatorHost!.isNotEmpty;
 
@@ -351,13 +355,36 @@ class FirestoreRestDataStore implements EqubDataStore {
 
   Uri _docUri(String path) => Uri.parse('$_baseOrigin/v1/$_documentsPrefix/$path');
 
+  Future<http.Response> _send(Future<http.Response> Function() request) async {
+    try {
+      return await request().timeout(timeout);
+    } on TimeoutException {
+      throw const StoreException(
+        'Database request timed out. Please try again.',
+        statusCode: 503,
+      );
+    } on SocketException {
+      throw const StoreException(
+        'Unable to reach the database right now. Please try again.',
+        statusCode: 503,
+      );
+    } on http.ClientException {
+      throw const StoreException(
+        'Unable to reach the database right now. Please try again.',
+        statusCode: 503,
+      );
+    }
+  }
+
   Future<Map<String, dynamic>?> _getDoc(
     String path, {
     String? authToken,
   }) async {
-    final response = await _client.get(
-      _docUri(path),
-      headers: _headers(authToken),
+    final response = await _send(
+      () => _client.get(
+        _docUri(path),
+        headers: _headers(authToken),
+      ),
     );
     if (response.statusCode == 404) {
       return null;
@@ -393,7 +420,9 @@ class FirestoreRestDataStore implements EqubDataStore {
         '$_baseOrigin/v1/$_documentsPrefix/$collectionPath',
       ).replace(queryParameters: query);
 
-      final response = await _client.get(uri, headers: _headers(authToken));
+      final response = await _send(
+        () => _client.get(uri, headers: _headers(authToken)),
+      );
       if (response.statusCode == 404) {
         return documents;
       }
@@ -586,10 +615,12 @@ class FirestoreRestDataStore implements EqubDataStore {
       ],
     };
 
-    final response = await _client.post(
-      commitUri,
-      headers: _headers(authToken),
-      body: jsonEncode(payload),
+    final response = await _send(
+      () => _client.post(
+        commitUri,
+        headers: _headers(authToken),
+        body: jsonEncode(payload),
+      ),
     );
     if (response.statusCode == 409 ||
         response.statusCode == 400 &&
