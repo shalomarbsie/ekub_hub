@@ -1,6 +1,7 @@
 import 'package:ekub_hub/core/demo/demo_ids.dart';
 import 'package:ekub_hub/features/auth/presentation/providers/session_provider.dart';
 import 'package:ekub_hub/features/invitations/data/fake_qr_scanner_service.dart';
+import 'package:ekub_hub/features/invitations/domain/camera_permission_client.dart';
 import 'package:ekub_hub/features/invitations/domain/qr_scanner_service.dart';
 import 'package:ekub_hub/features/invitations/presentation/join_equb_screen.dart';
 import 'package:ekub_hub/features/invitations/presentation/providers/join_providers.dart';
@@ -32,6 +33,20 @@ class _JoinScreenHarnessState extends ConsumerState<_JoinScreenHarness> {
   }
 }
 
+class _SpyCameraPermissionClient implements CameraPermissionClient {
+  int openSettingsCalls = 0;
+
+  @override
+  Future<CameraPermissionStatus> request() async =>
+      CameraPermissionStatus.permanentlyDenied;
+
+  @override
+  Future<bool> openSettings() async {
+    openSettingsCalls++;
+    return true;
+  }
+}
+
 void main() {
   testWidgets('scans, previews Equb, requests to join, and validates errors', (
     tester,
@@ -46,6 +61,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Scan QR code'), findsOneWidget);
     await tester.tap(find.byKey(const Key('scan-button')));
     await tester.pumpAndSettle();
     final inviteField = tester.widget<TextField>(
@@ -74,7 +90,7 @@ void main() {
     );
   });
 
-  testWidgets('permissionDenied shows fallback message and allows manual entry', (
+  testWidgets('permissionDenied shows fallback without Open Settings and allows manual entry', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -98,6 +114,7 @@ void main() {
       find.textContaining('Camera permission is needed'),
       findsOneWidget,
     );
+    expect(find.byKey(const Key('open-settings-button')), findsNothing);
 
     await tester.enterText(
       find.byKey(const Key('invite-code-field')),
@@ -109,5 +126,70 @@ void main() {
     await tester.tap(find.byKey(const Key('request-join-button')));
     await tester.pumpAndSettle();
     expect(find.text('Pending approval'), findsOneWidget);
+  });
+
+  testWidgets(
+    'permissionPermanentlyDenied shows Open Settings, invokes settings, and clears on app resume',
+    (tester) async {
+      final permissionClient = _SpyCameraPermissionClient();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            cameraPermissionClientProvider.overrideWithValue(permissionClient),
+            qrScannerServiceProvider.overrideWithValue(
+              FakeQrScannerService(
+                result: const QrScanResult.permissionPermanentlyDenied(),
+              ),
+            ),
+          ],
+          child: const _JoinScreenHarness(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('scan-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('scan-status')), findsOneWidget);
+      expect(
+        find.textContaining('Camera permission is disabled in settings'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('open-settings-button')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('open-settings-button')));
+      await tester.pumpAndSettle();
+      expect(permissionClient.openSettingsCalls, 1);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('scan-status')), findsNothing);
+    },
+  );
+
+  testWidgets('cancelled and unavailable show clear messages without Open Settings', (
+    tester,
+  ) async {
+    for (final entry in {
+      const QrScanResult.cancelled(): 'Scan cancelled.',
+      const QrScanResult.unavailable(): 'Camera scanner is unavailable',
+    }.entries) {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            qrScannerServiceProvider.overrideWithValue(
+              FakeQrScannerService(result: entry.key),
+            ),
+          ],
+          child: const _JoinScreenHarness(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('scan-button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(entry.value), findsOneWidget);
+      expect(find.byKey(const Key('open-settings-button')), findsNothing);
+    }
   });
 }

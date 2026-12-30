@@ -12,12 +12,14 @@ class JoinEqubScreen extends ConsumerStatefulWidget {
   ConsumerState<JoinEqubScreen> createState() => _JoinEqubScreenState();
 }
 
-class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen> {
+class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen>
+    with WidgetsBindingObserver {
   final _inviteCodeController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Future.microtask(() {
       if (mounted) {
         ref.read(joinControllerProvider.notifier).reset();
@@ -26,7 +28,18 @@ class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      if (ref.read(joinControllerProvider).scanStatus ==
+          QrScanStatus.permissionPermanentlyDenied) {
+        ref.read(joinControllerProvider.notifier).clearScanStatus();
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _inviteCodeController.dispose();
     super.dispose();
   }
@@ -62,11 +75,14 @@ class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen> {
               ? const SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: 'Scanning QR code',
+                  ),
                 )
               : const Icon(Icons.qr_code_scanner),
           label: Text(
-            joinState.isScanning ? 'Scanning...' : 'Scan QR code (demo)',
+            joinState.isScanning ? 'Scanning...' : 'Scan QR code',
           ),
         ),
         if (joinState.scanStatus case final scanStatus?
@@ -74,9 +90,43 @@ class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen> {
           const SizedBox(height: 12),
           Card(
             key: const Key('scan-status'),
-            child: ListTile(
-              leading: const Icon(Icons.camera_alt_outlined),
-              title: Text(_scanStatusMessage(scanStatus)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  MergeSemantics(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const ExcludeSemantics(
+                          child: Icon(Icons.camera_alt_outlined),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(_scanStatusMessage(scanStatus)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (scanStatus ==
+                      QrScanStatus.permissionPermanentlyDenied) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton(
+                        key: const Key('open-settings-button'),
+                        onPressed: () {
+                          ref
+                              .read(joinControllerProvider.notifier)
+                              .openCameraSettings();
+                        },
+                        child: const Text('Open Settings'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ],

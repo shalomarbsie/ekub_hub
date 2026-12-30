@@ -4,11 +4,14 @@ import '../../../auth/presentation/providers/session_provider.dart';
 import '../../../equbs/domain/equb_group.dart';
 import '../../../equbs/domain/membership.dart';
 import '../../../equbs/presentation/providers/equb_providers.dart';
-import '../../data/fake_qr_scanner_service.dart';
+import '../../data/camera_qr_scanner_service.dart';
 import '../../data/in_memory_invitation_repository.dart';
+import '../../data/permission_handler_camera_client.dart';
+import '../../domain/camera_permission_client.dart';
 import '../../domain/invitation_repository.dart';
 import '../../domain/invite_payload_parser.dart';
 import '../../domain/qr_scanner_service.dart';
+import '../qr_scanner_screen.dart';
 
 enum JoinOutcome {
   requested,
@@ -42,8 +45,15 @@ final invitationRepositoryProvider = Provider<InvitationRepository>((ref) {
   return InMemoryInvitationRepository();
 });
 
+final cameraPermissionClientProvider = Provider<CameraPermissionClient>((ref) {
+  return PermissionHandlerCameraClient();
+});
+
 final qrScannerServiceProvider = Provider<QrScannerService>((ref) {
-  return FakeQrScannerService();
+  return CameraQrScannerService(
+    permissionClient: ref.watch(cameraPermissionClientProvider),
+    presentScanner: ref.watch(qrScannerPresenterProvider),
+  );
 });
 
 final joinControllerProvider = NotifierProvider<JoinController, JoinState>(
@@ -67,6 +77,23 @@ class JoinController extends Notifier<JoinState> {
     );
   }
 
+  void clearScanStatus() {
+    if (state.scanStatus == null) {
+      return;
+    }
+    state = JoinState(
+      inviteCode: state.inviteCode,
+      isScanning: state.isScanning,
+      outcome: state.outcome,
+      previewEqub: state.previewEqub,
+      previewActiveCount: state.previewActiveCount,
+    );
+  }
+
+  Future<bool> openCameraSettings() {
+    return ref.read(cameraPermissionClientProvider).openSettings();
+  }
+
   Future<String?> scanInvite() async {
     state = JoinState(
       inviteCode: state.inviteCode,
@@ -75,36 +102,48 @@ class JoinController extends Notifier<JoinState> {
       previewActiveCount: state.previewActiveCount,
     );
 
-    final result = await ref.read(qrScannerServiceProvider).scanInvitePayload();
-    if (result.status != QrScanStatus.scanned) {
+    try {
+      final result = await ref
+          .read(qrScannerServiceProvider)
+          .scanInvitePayload();
+      if (result.status != QrScanStatus.scanned) {
+        state = JoinState(
+          inviteCode: state.inviteCode,
+          scanStatus: result.status,
+          previewEqub: state.previewEqub,
+          previewActiveCount: state.previewActiveCount,
+        );
+        return null;
+      }
+
+      final code = parseInviteCode(result.payload ?? '');
+      if (code == null) {
+        state = JoinState(
+          inviteCode: state.inviteCode,
+          outcome: JoinOutcome.invalidCode,
+          previewEqub: state.previewEqub,
+          previewActiveCount: state.previewActiveCount,
+        );
+        return null;
+      }
+
+      final preview = _resolvePreview(code);
+      state = JoinState(
+        inviteCode: code,
+        scanStatus: QrScanStatus.scanned,
+        previewEqub: preview.equb,
+        previewActiveCount: preview.activeCount,
+      );
+      return code;
+    } catch (_) {
       state = JoinState(
         inviteCode: state.inviteCode,
-        scanStatus: result.status,
+        scanStatus: QrScanStatus.unavailable,
         previewEqub: state.previewEqub,
         previewActiveCount: state.previewActiveCount,
       );
       return null;
     }
-
-    final code = parseInviteCode(result.payload ?? '');
-    if (code == null) {
-      state = JoinState(
-        inviteCode: state.inviteCode,
-        outcome: JoinOutcome.invalidCode,
-        previewEqub: state.previewEqub,
-        previewActiveCount: state.previewActiveCount,
-      );
-      return null;
-    }
-
-    final preview = _resolvePreview(code);
-    state = JoinState(
-      inviteCode: code,
-      scanStatus: QrScanStatus.scanned,
-      previewEqub: preview.equb,
-      previewActiveCount: preview.activeCount,
-    );
-    return code;
   }
 
   JoinOutcome submit() {
