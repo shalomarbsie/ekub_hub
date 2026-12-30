@@ -1,3 +1,5 @@
+import 'package:ekub_hub/features/invitations/data/fake_qr_scanner_service.dart';
+import 'package:ekub_hub/features/invitations/presentation/providers/join_providers.dart';
 import 'package:ekub_hub/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,7 +9,14 @@ void main() {
   testWidgets(
     'Cross-feature flow: Prospect joins via QR, Organizer creates Equb and checks Payout & Draw',
     (tester) async {
-      await tester.pumpWidget(const ProviderScope(child: EqubHubApp()));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            qrScannerServiceProvider.overrideWithValue(FakeQrScannerService()),
+          ],
+          child: const EqubHubApp(),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // 1. Prospect signs in and requests to join Merchant Equb via QR scan.

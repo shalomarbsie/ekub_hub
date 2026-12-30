@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/auth_screens.dart';
@@ -8,7 +9,10 @@ import '../../features/invitations/presentation/join_equb_screen.dart';
 import '../../features/payouts/presentation/payout_draw_screen.dart';
 import '../navigation/app_shell.dart';
 
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+
 final appRouter = GoRouter(
+  navigatorKey: rootNavigatorKey,
   initialLocation: '/sign-in',
   routes: [
     GoRoute(

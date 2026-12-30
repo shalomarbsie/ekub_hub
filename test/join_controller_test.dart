@@ -162,4 +162,27 @@ void main() {
     expect(state.scanStatus, QrScanStatus.permissionDenied);
     expect(state.inviteCode, 'EKUB01');
   });
+
+  test('scanInvite clears isScanning and sets unavailable if scanner throws', () async {
+    final container = ProviderContainer.test(
+      overrides: [
+        qrScannerServiceProvider.overrideWithValue(_ThrowingQrScannerService()),
+      ],
+    );
+    final controller = container.read(joinControllerProvider.notifier);
+
+    final code = await controller.scanInvite();
+    final state = container.read(joinControllerProvider);
+
+    expect(code, isNull);
+    expect(state.isScanning, isFalse);
+    expect(state.scanStatus, QrScanStatus.unavailable);
+  });
+}
+
+class _ThrowingQrScannerService implements QrScannerService {
+  @override
+  Future<QrScanResult> scanInvitePayload() async {
+    throw StateError('Camera crash');
+  }
 }
