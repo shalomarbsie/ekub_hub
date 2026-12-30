@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../domain/cycle_period.dart';
@@ -73,6 +75,16 @@ class FirestoreEqubRepository implements EqubRepository {
   String? memberDisplayName(String equbId, String userId) =>
       _displayNamesByEqub[equbId]?[userId];
 
+  static const _inviteAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  static String _generateInviteCode() {
+    final random = Random.secure();
+    return List.generate(
+      6,
+      (_) => _inviteAlphabet[random.nextInt(_inviteAlphabet.length)],
+    ).join();
+  }
+
   @override
   Future<EqubGroup> createEqubAsync({
     required String title,
@@ -83,12 +95,16 @@ class FirestoreEqubRepository implements EqubRepository {
     required DateTime startDate,
     String? description,
     String? organizerDisplayName,
+    String? inviteCode,
   }) async {
     final equbDoc = _equbs.doc();
     final normalizedTitle = title.trim();
     final normalizedDescription = (description ?? '').trim().isNotEmpty
         ? description!.trim()
         : 'Members declare a ${frequency.name} contribution of $contributionAmount ETB.';
+    final code = (inviteCode ?? '').trim().isNotEmpty
+        ? inviteCode!.trim().toUpperCase()
+        : _generateInviteCode();
 
     final group = EqubGroup(
       id: equbDoc.id,
@@ -103,6 +119,7 @@ class FirestoreEqubRepository implements EqubRepository {
 
     final membershipDoc = equbDoc.collection('memberships').doc(organizerId);
     final roundDoc = equbDoc.collection('rounds').doc('round-01');
+    final invitationDoc = _firestore.collection('invitations').doc(code);
     final deadline = frequency == EqubFrequency.weekly
         ? startDate.add(const Duration(days: 7))
         : startDate.add(const Duration(days: 30));
@@ -116,6 +133,7 @@ class FirestoreEqubRepository implements EqubRepository {
       'memberLimit': group.memberLimit,
       'organizerId': group.organizerId,
       'memberUids': [organizerId],
+      'inviteCode': code,
       'createdAt': Timestamp.fromDate(group.createdAt),
     });
     batch.set(membershipDoc, {
@@ -134,9 +152,90 @@ class FirestoreEqubRepository implements EqubRepository {
       'status': CyclePeriodStatus.open.name,
       'winnerMemberId': null,
     });
+    batch.set(invitationDoc, {
+      'equbId': equbDoc.id,
+      'inviteCode': code,
+      'qrPayload': 'ekubhub://join?code=$code',
+      'equbTitle': group.title,
+      'equbDescription': group.description,
+      'contributionAmount': group.contributionAmount,
+      'frequency': group.frequency.name,
+      'memberLimit': group.memberLimit,
+      'organizerId': group.organizerId,
+      'createdAt': Timestamp.fromDate(group.createdAt),
+    });
     await batch.commit();
 
     return group;
+  }
+
+  @override
+  Future<Membership> requestMembershipAsync({
+    required String equbId,
+    required String userId,
+    required String inviteCode,
+    String? displayName,
+  }) async {
+    final normalizedCode = inviteCode.trim().toUpperCase();
+    final membershipRef = _equbs
+        .doc(equbId)
+        .collection('memberships')
+        .doc(userId);
+    final existing = await membershipRef.get();
+    final existingData = existing.data();
+    if (existing.exists && existingData != null) {
+      final status = existingData['status'] as String?;
+      if (status == MembershipStatus.active.name) {
+        throw const MembershipRequestException(
+          'already_member',
+          'You are already a member of this Equb.',
+        );
+      }
+      throw const MembershipRequestException(
+        'already_requested',
+        'Your request is already pending approval.',
+      );
+    }
+
+    try {
+      final equbSnap = await _equbs.doc(equbId).get();
+      final equbData = equbSnap.data();
+      if (equbSnap.exists && equbData != null) {
+        final memberLimit = (equbData['memberLimit'] as num?)?.toInt();
+        final memberUids = equbData['memberUids'];
+        if (memberLimit != null &&
+            memberUids is List &&
+            memberUids.length >= memberLimit) {
+          throw const MembershipRequestException(
+            'equb_full',
+            'This Equb has reached its member limit.',
+          );
+        }
+      }
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied') {
+        rethrow;
+      }
+    }
+
+    await membershipRef.set({
+      'equbId': equbId,
+      'userId': userId,
+      if (displayName != null && displayName.trim().isNotEmpty)
+        'displayName': displayName.trim(),
+      'role': MembershipRole.member.name,
+      'status': MembershipStatus.pending.name,
+      'inviteCode': normalizedCode,
+      'joinedAt': null,
+    });
+
+    return Membership(
+      id: userId,
+      equbId: equbId,
+      userId: userId,
+      role: MembershipRole.member,
+      status: MembershipStatus.pending,
+    );
   }
 
   @override

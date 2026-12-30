@@ -14,7 +14,7 @@
 - Real camera QR scanning (`mobile_scanner` + `android.permission.CAMERA` runtime permission flow).
 - Live AI rules summary behind a backend Gemini API proxy and offline cycle summary export.
 - Automated Firestore Emulator security-rules test suite in CI and a dedicated seed script.
-- Release readiness items tracked in `RELEASE.md`: unique `applicationId`, moving `INTERNET` permission to `src/main/AndroidManifest.xml`, `development`/`production` flavors, HTTPS deployment for Shelf, release keystore/signing/obfuscation, live TalkBack + 200% font-scale pass (`ACCESSIBILITY.md`), and `USER_TEST.md`.
+- Release readiness items tracked in `RELEASE.md`: HTTPS deployment for Shelf, release keystore/signing/obfuscation, live TalkBack + 200% font-scale pass (`ACCESSIBILITY.md`), and `USER_TEST.md` (distinct `development`/`production` `applicationId`s, flavors, and `INTERNET` permission in `src/main/AndroidManifest.xml` are now completed in `RELEASE.md`).
 - Note: local checks below were run on **Flutter `3.47.9` / Dart `3.13.7`** (this machine's installed SDK). `pubspec.yaml` declares `sdk: ^3.13.5`, which is compatible with Flutter `3.47.7`.
 
 ## Who Did What (Milestone 2)

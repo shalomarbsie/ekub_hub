@@ -1,6 +1,11 @@
 import 'package:ekub_hub/core/demo/demo_ids.dart';
+import 'package:ekub_hub/features/auth/domain/user.dart';
+import 'package:ekub_hub/features/auth/presentation/providers/auth_session_provider.dart';
 import 'package:ekub_hub/features/auth/presentation/providers/session_provider.dart';
+import 'package:ekub_hub/features/equbs/data/in_memory_equb_repository.dart';
+import 'package:ekub_hub/features/equbs/presentation/providers/equb_providers.dart';
 import 'package:ekub_hub/features/invitations/data/fake_qr_scanner_service.dart';
+import 'package:ekub_hub/features/invitations/data/in_memory_invitation_repository.dart';
 import 'package:ekub_hub/features/invitations/domain/camera_permission_client.dart';
 import 'package:ekub_hub/features/invitations/domain/qr_scanner_service.dart';
 import 'package:ekub_hub/features/invitations/presentation/join_equb_screen.dart';
@@ -192,4 +197,63 @@ void main() {
       expect(find.byKey(const Key('open-settings-button')), findsNothing);
     }
   });
+
+  testWidgets(
+    'async live-invite flow: scans valid code, handles invalid/notFound, and submits join request',
+    (tester) async {
+      final equbRepo = InMemoryEqubRepository();
+      final inviteRepo = InMemoryInvitationRepository();
+      final prospect = User(
+        id: DemoIds.prospectUserId,
+        fullName: 'Demo Prospect',
+        email: 'prospect@example.test',
+        phone: '+251900000003',
+        createdAt: DateTime.utc(2026, 12, 1),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            firebaseAuthEnabledProvider.overrideWithValue(true),
+            activeUserProvider.overrideWithValue(prospect),
+            equbRepositoryProvider.overrideWithValue(equbRepo),
+            invitationRepositoryProvider.overrideWithValue(inviteRepo),
+            qrScannerServiceProvider.overrideWithValue(FakeQrScannerService()),
+          ],
+          child: const MaterialApp(home: Scaffold(body: JoinEqubScreen())),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('scan-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('equb-preview-card')), findsOneWidget);
+      expect(find.text('Merchant Equb'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('request-join-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Pending approval'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('invite-code-field')), 'bad');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('request-join-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter a valid 6-character invite code.'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('invite-code-field')),
+        'ZZZZZZ',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('request-join-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No Equb was found for that invite code.'),
+        findsOneWidget,
+      );
+    },
+  );
 }
