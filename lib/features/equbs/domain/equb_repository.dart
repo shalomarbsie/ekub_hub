@@ -3,6 +3,16 @@ import 'equb_group.dart';
 import 'equb_roster_entry.dart';
 import 'membership.dart';
 
+class MembershipRequestException implements Exception {
+  const MembershipRequestException(this.code, this.message);
+
+  final String code;
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 abstract interface class EqubRepository {
   List<EqubGroup> allEqubs();
   EqubGroup? findEqub(String equbId);
@@ -36,5 +46,13 @@ abstract interface class EqubRepository {
     required DateTime startDate,
     String? description,
     String? organizerDisplayName,
+    String? inviteCode,
+  });
+
+  Future<Membership> requestMembershipAsync({
+    required String equbId,
+    required String userId,
+    required String inviteCode,
+    String? displayName,
   });
 }

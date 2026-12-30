@@ -561,7 +561,22 @@ class _ControllableEqubRepository implements EqubRepository {
     required DateTime startDate,
     String? description,
     String? organizerDisplayName,
+    String? inviteCode,
   }) async => equb;
+
+  @override
+  Future<Membership> requestMembershipAsync({
+    required String equbId,
+    required String userId,
+    required String inviteCode,
+    String? displayName,
+  }) async => Membership(
+    id: userId,
+    equbId: equbId,
+    userId: userId,
+    role: MembershipRole.member,
+    status: MembershipStatus.pending,
+  );
 
   Future<void> dispose() async {
     await _equbController.close();

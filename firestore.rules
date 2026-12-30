@@ -79,6 +79,14 @@ service cloud.firestore {
             && request.resource.data.role == 'organizer'
             && request.resource.data.status == 'active'
             && equbAfter(equbId).data.organizerId == request.auth.uid)
+          || (request.auth.uid == uid
+            && request.resource.data.userId == request.auth.uid
+            && request.resource.data.role == 'member'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.joinedAt == null
+            && request.resource.data.inviteCode is string
+            && exists(/databases/$(database)/documents/invitations/$(request.resource.data.inviteCode))
+            && get(/databases/$(database)/documents/invitations/$(request.resource.data.inviteCode)).data.equbId == equbId)
           || isOrganizer(equbId)
         );
 
@@ -240,6 +248,21 @@ service cloud.firestore {
         allow create: if isOrganizer(equbId);
         allow update, delete: if false;
       }
+    }
+
+    match /invitations/{inviteCode} {
+      allow get: if isSignedIn();
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && request.resource.data.inviteCode == inviteCode
+        && request.resource.data.equbId is string
+        && (
+          equbAfter(request.resource.data.equbId).data.organizerId == request.auth.uid
+          || isOrganizer(request.resource.data.equbId)
+        );
+
+      allow update, delete: if false;
     }
 
     match /{document=**} {
