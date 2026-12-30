@@ -721,6 +721,7 @@ class _NamedEqubRepository implements EqubRepository {
     required DateTime startDate,
     String? description,
     String? organizerDisplayName,
+    String? inviteCode,
   }) => _inner.createEqubAsync(
     title: title,
     contributionAmount: contributionAmount,
@@ -730,6 +731,20 @@ class _NamedEqubRepository implements EqubRepository {
     startDate: startDate,
     description: description,
     organizerDisplayName: organizerDisplayName,
+    inviteCode: inviteCode,
+  );
+
+  @override
+  Future<Membership> requestMembershipAsync({
+    required String equbId,
+    required String userId,
+    required String inviteCode,
+    String? displayName,
+  }) => _inner.requestMembershipAsync(
+    equbId: equbId,
+    userId: userId,
+    inviteCode: inviteCode,
+    displayName: displayName,
   );
 
   @override

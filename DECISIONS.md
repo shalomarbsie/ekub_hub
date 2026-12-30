@@ -2,16 +2,17 @@
 
 ## Milestone 2 — Firebase Auth and Firestore
 
-**Status:** Proposed for Nebiyu’s review
+**Status:** Implemented (aligned with PR #12, PR #13, and live invitations)
 
-**Owners:** Shalom owns Firebase Auth, session state, profile storage, and emulator setup. Nebiyu owns group, membership, round, and contribution repositories and rules.
+**Owners:** Shalom owns Firebase Auth, session state, profile storage, and emulator setup. Nebiyu owns group, membership, round, contribution, and invitation repositories and rules.
 
 ### Identity and document IDs
 
 - Firebase Auth `uid` is the domain `User.id` and the document ID in `users/{uid}`. `Membership.userId`, `EqubGroup.organizerId`, and `ContributionRecord.reviewerId` also use Firebase UIDs.
-- `ContributionRecord.memberId` and `CyclePeriod.winnerMemberId` use **membership IDs**.
-- Use `{equbId}__{uid}` for a membership document ID and `{roundId}__{membershipId}` for a contribution document ID. This gives each account one membership per Equb and each membership one declaration per round.
-- Use globally unique Equb and round IDs. Organizer permissions come from an active organizer membership in the relevant Equb. A new account starts with zero memberships.
+- In Firestore, membership documents are keyed by `{uid}` under `/equbs/{equbId}/memberships/{uid}`, so `Membership.id` matches the member's `uid` within that Equb. `ContributionRecord.memberId` and `CyclePeriod.winnerMemberId` store that membership ID.
+- Contribution documents use `{roundId}_{memberId}` under `/equbs/{equbId}/contributions/{contributionId}` and `/equbs/{equbId}/contribution_statuses/{contributionId}`. This gives each membership one declaration per round and enables atomic `getAfter(...)` consistency checks.
+- Invitation documents live at top-level `/invitations/{inviteCode}` (keyed by the 6-character uppercase invite code) so prospective members can preview an invite before joining.
+- Organizer permissions come from an active organizer membership (`status == "active"`, `role == "organizer"`) in the relevant Equb. A new account starts with zero memberships.
 
 ### Example Firestore documents
 
@@ -24,16 +25,17 @@ users/uid-member-example
   phone: "+251 000 000 002"
   createdAt: Timestamp("2026-12-17T09:00:00Z")
 
-equb_groups/equb-merchant
+equbs/equb-merchant
   title: "Merchant Equb"
   description: "Weekly contribution declarations."
   contributionAmount: 2000
   frequency: "weekly"
   memberLimit: 10
   organizerId: "uid-organizer-example"
+  memberUids: ["uid-organizer-example", "uid-member-example"]
   createdAt: Timestamp("2026-12-17T09:00:00Z")
 
-memberships/equb-merchant__uid-organizer-example
+equbs/equb-merchant/memberships/uid-organizer-example
   equbId: "equb-merchant"
   userId: "uid-organizer-example"
   displayName: "Demo Organizer"
@@ -41,7 +43,7 @@ memberships/equb-merchant__uid-organizer-example
   status: "active"
   joinedAt: Timestamp("2026-12-17T09:00:00Z")
 
-memberships/equb-merchant__uid-member-example
+equbs/equb-merchant/memberships/uid-member-example
   equbId: "equb-merchant"
   userId: "uid-member-example"
   displayName: "Demo Member"
@@ -49,17 +51,17 @@ memberships/equb-merchant__uid-member-example
   status: "active"
   joinedAt: Timestamp("2026-12-17T09:05:00Z")
 
-cycle_periods/round-merchant-03
+equbs/equb-merchant/rounds/round-01
   equbId: "equb-merchant"
-  periodNumber: 3
-  deadline: Timestamp("2026-12-18T18:00:00Z")
+  periodNumber: 1
+  deadline: Timestamp("2026-12-24T09:00:00Z")
   status: "open"
   winnerMemberId: null
 
-contribution_records/round-merchant-03__equb-merchant__uid-member-example
+equbs/equb-merchant/contributions/round-01_uid-member-example
   equbId: "equb-merchant"
-  cyclePeriodId: "round-merchant-03"
-  memberId: "equb-merchant__uid-member-example"
+  cyclePeriodId: "round-01"
+  memberId: "uid-member-example"
   declaredAmount: 2000
   note: "Handed cash to the organizer."
   status: "pending"
@@ -68,19 +70,33 @@ contribution_records/round-merchant-03__equb-merchant__uid-member-example
   reviewedAt: null
   rejectionReason: null
 
-contribution_statuses/round-merchant-03__equb-merchant__uid-member-example
+equbs/equb-merchant/contribution_statuses/round-01_uid-member-example
   equbId: "equb-merchant"
-  cyclePeriodId: "round-merchant-03"
-  memberId: "equb-merchant__uid-member-example"
+  cyclePeriodId: "round-01"
+  memberId: "uid-member-example"
+  declaredAmount: 2000
   status: "pending"
+  submittedAt: Timestamp("2026-12-17T10:00:00Z")
+  reviewerId: null
+  reviewedAt: null
+
+invitations/EKUB01
+  equbId: "equb-merchant"
+  inviteCode: "EKUB01"
+  qrPayload: "ekubhub://join?code=EKUB01"
+  equbTitle: "Merchant Equb"
+  equbDescription: "Weekly contribution declarations."
+  contributionAmount: 2000
+  frequency: "weekly"
+  memberLimit: 10
 ```
 
 ### Queries, access, and writes
 
-- **Dashboard** queries active memberships with `userId` equal to the signed-in UID, then loads those Equb documents by ID. **Equb Details** uses group-scoped queries for the roster and round data.
-- Users can read and update their own profile. Roster entries use the membership’s `displayName`. The submitter and active organizer can read a declaration’s full record. Active group members can read the status document. A roster entry with no status document displays **Not submitted**.
-- Creating an Equb writes the group, the creator’s organizer membership, and Round 1 in one atomic operation. Submission requires an active membership and an open round. Approve and reject require the group’s active organizer and a pending record. Rejection requires a reason.
-- Write the declaration and its status document together on submission, review, and resubmission. Rules must reject a status write that disagrees with the corresponding declaration after the write. A rejected declaration returns to `pending` under the same document ID when resubmitted.
+- **Dashboard** queries `/equbs` where `memberUids` contains the signed-in UID. **Equb Details** reads group-scoped subcollections (`memberships`, `rounds`, `contribution_statuses`, and `draws`).
+- Users can read and update their own profile. Roster entries use the membership’s `displayName`. The submitter and active organizer can read a declaration’s full record (`contributions`). Active group members can read roster-safe status documents (`contribution_statuses`, no `note` or `rejectionReason`). A roster entry with no status document displays **Not submitted**.
+- Creating an Equb writes the group, the creator’s organizer membership, Round 1, and its invitation document in one atomic `WriteBatch`. Submission requires an active membership and an open round. Approve and reject require the group’s active organizer and a pending record. Rejection requires a reason.
+- Write the declaration and its status document together on submission, review, and resubmission. Rules reject a status write that disagrees with the corresponding declaration after the write (`getAfter(...)`). `submitContributionAsync` checks existence via the member-readable `contribution_statuses` document. A rejected declaration returns to `pending` under the same document ID when resubmitted.
 
 [Firestore query rules](https://firebase.google.com/docs/firestore/security/rules-query) · [Atomic writes and rule validation](https://firebase.google.com/docs/firestore/manage-data/transactions#data_validation_for_atomic_operations)
 
@@ -93,22 +109,23 @@ The live adapters map Firebase values to domain models. Tests can supply fakes t
 | Shalom | `authRepositoryProvider` | `AuthRepository` |
 | Shalom | `profileRepositoryProvider` | `ProfileRepository` |
 | Shalom | `authSessionProvider` | `AsyncValue<User?>` |
+| Shalom | `activeUserProvider` | `User?` (switches between `authSessionProvider` and demo `sessionProvider`) |
 | Nebiyu | `equbRepositoryProvider` | `EqubRepository` |
 | Nebiyu | `contributionRepositoryProvider` | `ContributionRepository` |
-| Nebiyu | `dashboardEqubsProvider` | `AsyncValue<List<EqubGroup>>` |
-| Nebiyu | `equbProvider(equbId)` | `AsyncValue<EqubGroup?>` |
-| Nebiyu | `currentMembershipProvider(equbId)` | `AsyncValue<Membership?>` |
-| Nebiyu | `membershipsForEqubProvider(equbId)` | `AsyncValue<List<Membership>>` |
-| Nebiyu | `activeRoundProvider(equbId)` | `AsyncValue<CyclePeriod?>` |
-| Nebiyu | `roundProvider(EqubRoundKey)` | `AsyncValue<CyclePeriod?>` |
-| Nebiyu | `roundContributionStatusesProvider(EqubRoundKey)` | `AsyncValue<Map<String, ContributionStatus>>`, keyed by membership ID |
-| Nebiyu | `myRoundContributionProvider(EqubRoundKey)` | `AsyncValue<ContributionRecord?>` for the signed-in member |
-| Nebiyu | `reviewQueueProvider(EqubRoundKey)` | `AsyncValue<List<ContributionRecord>>` for the organizer |
+| Nebiyu | `invitationRepositoryProvider` | `InvitationRepository` |
+| Nebiyu | `dashboardEqubsAsyncProvider` | `AsyncValue<List<EqubGroup>>` |
+| Nebiyu | `equbStreamProvider(equbId)` | `AsyncValue<EqubGroup?>` |
+| Nebiyu | `currentMembershipProvider(equbId)` | `Membership?` |
+| Nebiyu | `equbMembershipsStreamProvider(equbId)` | `AsyncValue<List<Membership>>` |
+| Nebiyu | `equbRoundsStreamProvider(equbId)` | `AsyncValue<List<CyclePeriod>>` |
+| Nebiyu | `roundContributionStatusesStreamProvider(EqubRoundKey)` | `AsyncValue<List<ContributionRecord>>` (roster-safe, no notes) |
+| Nebiyu | `memberContributionStreamProvider(...)` | `AsyncValue<ContributionRecord?>` for the signed-in member |
+| Nebiyu | `roundContributionsStreamProvider(EqubRoundKey)` | `AsyncValue<List<ContributionRecord>>` for the organizer |
 
 - `AuthRepository` exposes `watchAuthUid() → Stream<String?>` and asynchronous `register`, `signIn`, and `signOut`. `ProfileRepository` exposes `getByUid(uid) → Future<User?>` and `upsertOwnProfile(profile) → Future<void>`.
 - `authSessionProvider` is loading while Auth restores the session and the profile loads. `AsyncData(null)` means signed out. A missing profile for an authenticated UID sends the user to complete their profile. A failed profile read offers retry.
-- Equb and contribution read methods return streams. `createEqub` returns `Future<EqubGroup>`. `submitContribution`, `approveContribution`, and `rejectContribution` return `Future<ContributionRecord>`. Live screens handle loading, empty, and error states.
-- The existing synchronous demo providers can support tests during the migration. Live Firestore providers read `authSessionProvider`.
+- Live Firestore repositories expose stream read methods alongside async write methods (`createEqubAsync`, `requestMembershipAsync`, `submitContributionAsync`, `approveContributionAsync`, `rejectContributionAsync`, `findByCodeAsync`, `createInvitationAsync`). Live screens handle loading, empty, and error states with `retry: (_, _) => null` on stream providers so errors surface immediately.
+- The existing synchronous demo methods remain on the interfaces so unit tests and demo mode stay compatible. Live Firestore providers read `activeUserProvider`.
 
 ### Shared emulator fixture and acceptance test
 

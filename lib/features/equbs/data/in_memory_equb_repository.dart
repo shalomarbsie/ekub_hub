@@ -248,6 +248,7 @@ class InMemoryEqubRepository implements EqubRepository {
     required DateTime startDate,
     String? description,
     String? organizerDisplayName,
+    String? inviteCode,
   }) async {
     return createEqub(
       title: title,
@@ -258,5 +259,56 @@ class InMemoryEqubRepository implements EqubRepository {
       startDate: startDate,
       description: description,
     );
+  }
+
+  @override
+  Future<Membership> requestMembershipAsync({
+    required String equbId,
+    required String userId,
+    required String inviteCode,
+    String? displayName,
+  }) async {
+    final equb = findEqub(equbId);
+    if (equb == null) {
+      throw const MembershipRequestException(
+        'not_found',
+        'No Equb was found for that invite code.',
+      );
+    }
+
+    final existing = membershipsForEqub(equbId);
+    for (final m in existing) {
+      if (m.userId != userId) continue;
+      if (m.status == MembershipStatus.active) {
+        throw const MembershipRequestException(
+          'already_member',
+          'You are already a member of this Equb.',
+        );
+      }
+      throw const MembershipRequestException(
+        'already_requested',
+        'Your request is already pending approval.',
+      );
+    }
+
+    final activeCount = existing
+        .where((m) => m.status == MembershipStatus.active)
+        .length;
+    if (activeCount >= equb.memberLimit) {
+      throw const MembershipRequestException(
+        'equb_full',
+        'This Equb has reached its member limit.',
+      );
+    }
+
+    final membership = Membership(
+      id: 'membership-$equbId-$userId',
+      equbId: equbId,
+      userId: userId,
+      role: MembershipRole.member,
+      status: MembershipStatus.pending,
+    );
+    addMembership(membership);
+    return membership;
   }
 }

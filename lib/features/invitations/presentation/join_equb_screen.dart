@@ -102,6 +102,20 @@ class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen> {
           ),
           onChanged: ref.read(joinControllerProvider.notifier).setInviteCode,
         ),
+        if (joinState.isLoadingPreview) ...[
+          const SizedBox(height: 12),
+          const Row(
+            children: [
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 10),
+              Text('Looking up invite code...'),
+            ],
+          ),
+        ],
         if (joinState.previewEqub case final equb?) ...[
           const SizedBox(height: 16),
           Card(
@@ -131,10 +145,12 @@ class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen> {
         const SizedBox(height: 12),
         FilledButton(
           key: const Key('request-join-button'),
-          onPressed: () {
-            ref.read(joinControllerProvider.notifier).submit();
-          },
-          child: const Text('Request to join'),
+          onPressed: joinState.isSubmitting
+              ? null
+              : () => ref.read(joinControllerProvider.notifier).submitAsync(),
+          child: Text(
+            joinState.isSubmitting ? 'Sending request...' : 'Request to join',
+          ),
         ),
         if (joinState.outcome case final outcome?) ...[
           const SizedBox(height: 16),
@@ -144,9 +160,13 @@ class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen> {
               leading: Icon(
                 outcome == JoinOutcome.requested
                     ? Icons.check_circle_outline
+                    : outcome == JoinOutcome.error
+                    ? Icons.error_outline
                     : Icons.info_outline,
               ),
-              title: Text(_outcomeMessage(outcome)),
+              title: Text(
+                _outcomeMessage(outcome, errorMessage: joinState.errorMessage),
+              ),
             ),
           ),
         ],
@@ -175,7 +195,7 @@ class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen> {
     };
   }
 
-  String _outcomeMessage(JoinOutcome outcome) {
+  String _outcomeMessage(JoinOutcome outcome, {String? errorMessage}) {
     return switch (outcome) {
       JoinOutcome.requested => 'Pending approval',
       JoinOutcome.invalidCode => 'Enter a valid 6-character invite code.',
@@ -185,6 +205,8 @@ class _JoinEqubScreenState extends ConsumerState<JoinEqubScreen> {
         'Your request is already pending approval.',
       JoinOutcome.equbFull => 'This Equb has reached its member limit.',
       JoinOutcome.signedOut => 'Sign in to request to join an Equb.',
+      JoinOutcome.error =>
+        errorMessage ?? 'Could not process your join request. Please try again.',
     };
   }
 }
