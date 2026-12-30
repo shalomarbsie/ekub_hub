@@ -217,7 +217,7 @@ abstract interface class GeminiClient {
 class HttpGeminiClient implements GeminiClient {
   HttpGeminiClient({
     required String? apiKey,
-    this.model = 'gemini-2.5-flash-lite',
+    this.model = 'gemini-3.5-flash-lite',
     http.Client? client,
     this.timeout = const Duration(seconds: 15),
   }) : _apiKey = (apiKey ?? '').trim(),
@@ -339,6 +339,9 @@ class HttpGeminiClient implements GeminiClient {
     }
 
     if (response.statusCode == 429) {
+      stderr.writeln(
+        'Gemini API rate-limited (HTTP 429) for model "$model".',
+      );
       throw const ApiException(
         503,
         'ai_unavailable',
@@ -346,6 +349,9 @@ class HttpGeminiClient implements GeminiClient {
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      stderr.writeln(
+        'Gemini API error (HTTP ${response.statusCode}) for model "$model".',
+      );
       throw const ApiException(
         503,
         'ai_unavailable',

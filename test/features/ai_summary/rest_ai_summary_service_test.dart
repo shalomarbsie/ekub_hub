@@ -34,7 +34,7 @@ void main() {
               'keyPoints': ['2000 ETB weekly', 'Round 3 open until Dec 31'],
               'disclaimer':
                   'AI-generated advice only. Verify with your organizer.',
-              'model': 'gemini-2.5-flash-lite',
+              'model': 'gemini-3.5-flash-lite',
               'generatedAt': '2026-12-29T15:00:00.000Z',
             }),
             200,

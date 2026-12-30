@@ -16,7 +16,7 @@ Only when a signed-in active member taps **Summarize rules with AI** and confirm
 
 **Who receives it:**
 1. **Ekub Hub's hosted Shelf REST backend on Render** (`POST /equbs/{equbId}/ai-summary`, verified with the caller's Firebase ID token).
-2. **Google's Gemini API** (`generativelanguage.googleapis.com`, model `gemini-2.5-flash-lite`), called server-side using the server-only `GEMINI_API_KEY`.
+2. **Google's Gemini API** (`generativelanguage.googleapis.com`, model `gemini-3.5-flash-lite`), called server-side using the server-only `GEMINI_API_KEY`.
 
 **Never sent:** member names, emails, phone numbers, Firebase UIDs, roster payment statuses, or member contribution notes. The Shelf server also validates an explicit allowlist and rejects forbidden PII keys (`400 pii_not_allowed`).
 
@@ -47,7 +47,7 @@ Only when a signed-in active member taps **Summarize rules with AI** and confirm
   - Input: `15,000 × 280 = 4,200,000` tokens (`4.2M` input tokens).
   - Output: `15,000 × 160 = 2,400,000` tokens (`2.4M` output tokens).
 
-**Published pricing (`gemini-2.5-flash-lite`, checked on Google AI Gemini API pricing page `https://ai.google.dev/gemini-api/docs/pricing` on 29 Dec 2026):**
+**Published pricing (`gemini-3.5-flash-lite`, checked on Google AI Gemini API pricing page `https://ai.google.dev/gemini-api/docs/pricing` on 29 Dec 2026):**
 - Paid tier: **\$0.10 per 1M input tokens**, **\$0.40 per 1M output tokens** *(a rate-limited free tier is also available for development/testing)*.
 
 **Estimated monthly cost at paid-tier rates:**

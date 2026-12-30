@@ -13,7 +13,7 @@ Future<void> main(List<String> args) async {
   final webApiKey = (env['FIREBASE_WEB_API_KEY'] ?? '').trim();
   final geminiApiKey = (env['GEMINI_API_KEY'] ?? '').trim();
   final geminiModel = (env['GEMINI_MODEL'] ?? '').trim().isEmpty
-      ? 'gemini-2.5-flash-lite'
+      ? 'gemini-3.5-flash-lite'
       : env['GEMINI_MODEL']!.trim();
   final useInMemory = args.contains('--in-memory');
 

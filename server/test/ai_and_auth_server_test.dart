@@ -225,7 +225,7 @@ void main() {
       http.Request? capturedGemini;
       final gemini = HttpGeminiClient(
         apiKey: 'secret-server-gemini-key',
-        model: 'gemini-2.5-flash-lite',
+        model: 'gemini-3.5-flash-lite',
         client: MockClient((request) async {
           capturedGemini = request;
           return http.Response(
@@ -270,7 +270,7 @@ void main() {
       expect(body['summary'], contains('2000 ETB'));
       expect(body['keyPoints'], hasLength(2));
       expect(body['disclaimer'], defaultAiDisclaimer);
-      expect(body['model'], 'gemini-2.5-flash-lite');
+      expect(body['model'], 'gemini-3.5-flash-lite');
 
       expect(capturedGemini!.headers['x-goog-api-key'], 'secret-server-gemini-key');
       final sentBody = jsonDecode(capturedGemini!.body) as Map<String, dynamic>;
