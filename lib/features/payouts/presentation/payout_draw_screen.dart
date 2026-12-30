@@ -11,8 +11,6 @@ import '../domain/payout_draw.dart';
 import '../domain/payout_repository.dart';
 import 'payout_providers.dart';
 
-const _brandGreen = Color(0xFF14533C);
-
 class PayoutDrawScreen extends ConsumerStatefulWidget {
   const PayoutDrawScreen({
     super.key,
@@ -257,7 +255,6 @@ class _PayoutDrawScreenState extends ConsumerState<PayoutDrawScreen> {
           FilledButton(
             key: const ValueKey('run-draw-button'),
             style: FilledButton.styleFrom(
-              backgroundColor: _brandGreen,
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
             onPressed:
@@ -265,16 +262,24 @@ class _PayoutDrawScreenState extends ConsumerState<PayoutDrawScreen> {
                 ? () => _runDraw(context, readiness)
                 : null,
             child: _isRunningDraw
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: Theme.of(context).colorScheme.onPrimary,
+                      semanticsLabel: 'Running payout draw',
                     ),
                   )
                 : const Text('Run draw'),
           ),
+          if (isRoundOpen && !readiness.isReadyForDraw) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Approve all contributions to enable draw.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
         ] else
           const Text(
             'Organizer only: only the group organizer can run the draw once all contributions are approved.',
@@ -359,27 +364,45 @@ class _RetryableErrorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Card(
-      color: const Color(0xFFFFEBEE),
+      color: colorScheme.errorContainer,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.cloud_off_outlined, color: Color(0xFFB71C1C)),
-                const SizedBox(width: 8),
-                Text(
-                  'Payout service unavailable',
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(color: const Color(0xFFB71C1C)),
-                ),
-              ],
+            MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      ExcludeSemantics(
+                        child: Icon(
+                          Icons.cloud_off_outlined,
+                          color: colorScheme.onErrorContainer,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Payout service unavailable',
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(color: colorScheme.onErrorContainer),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    message,
+                    style: TextStyle(color: colorScheme.onErrorContainer),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
-            Text(message),
             if (onRetry != null) ...[
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -467,10 +490,13 @@ class _ReadinessBannerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ready = readiness.isReadyForDraw;
+    final colorScheme = Theme.of(context).colorScheme;
     final background = ready
-        ? const Color(0xFFE8F5E9)
-        : const Color(0xFFFFF8E1);
-    final foreground = ready ? _brandGreen : const Color(0xFF8D6E00);
+        ? colorScheme.primaryContainer
+        : colorScheme.tertiaryContainer;
+    final foreground = ready
+        ? colorScheme.onPrimaryContainer
+        : colorScheme.onTertiaryContainer;
 
     final summaryParts = <String>[
       '${readiness.approvedCount} of ${readiness.totalActiveMembers} approved',
@@ -480,38 +506,42 @@ class _ReadinessBannerCard extends StatelessWidget {
       if (readiness.rejectedCount > 0) '${readiness.rejectedCount} rejected',
     ];
 
-    return Card(
-      color: background,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              ready ? Icons.check_circle_outline : Icons.hourglass_bottom,
-              color: foreground,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    ready ? 'Ready for draw' : 'Waiting for contributions',
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(color: foreground),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    ready
-                        ? 'All ${readiness.totalActiveMembers} contribution records approved'
-                        : summaryParts.join(' · '),
-                    style: TextStyle(color: foreground),
-                  ),
-                ],
+    return MergeSemantics(
+      child: Card(
+        color: background,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ExcludeSemantics(
+                child: Icon(
+                  ready ? Icons.check_circle_outline : Icons.hourglass_bottom,
+                  color: foreground,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      ready ? 'Ready for draw' : 'Waiting for contributions',
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(color: foreground),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      ready
+                          ? 'All ${readiness.totalActiveMembers} contribution records approved'
+                          : summaryParts.join(' · '),
+                      style: TextStyle(color: foreground),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -529,30 +559,35 @@ class _WinnerBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: const Color(0xFFE8F5E9),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            Text(
-              'Round $periodNumber winner',
-              style: Theme.of(context).textTheme.labelLarge
-                  ?.copyWith(color: _brandGreen),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              historyItem.winnerName,
-              style: Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(color: _brandGreen, fontWeight: FontWeight.w700),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Drawn ${_formatDate(historyItem.draw.drawnAt)}',
-              style: const TextStyle(color: _brandGreen),
-            ),
-          ],
+    final colorScheme = Theme.of(context).colorScheme;
+    return MergeSemantics(
+      child: Card(
+        color: colorScheme.primaryContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              Text(
+                'Round $periodNumber winner',
+                style: Theme.of(context).textTheme.labelLarge
+                    ?.copyWith(color: colorScheme.onPrimaryContainer),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                historyItem.winnerName,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  color: colorScheme.onPrimaryContainer,
+                  fontWeight: FontWeight.w700,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Drawn ${_formatDate(historyItem.draw.drawnAt)}',
+                style: TextStyle(color: colorScheme.onPrimaryContainer),
+              ),
+            ],
+          ),
         ),
       ),
     );

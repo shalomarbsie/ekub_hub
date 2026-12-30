@@ -48,4 +48,4 @@ First pass completed for **Milestone 2 (`m2`)**. Every row reflects what the Mil
 | Permission (from `AndroidManifest.xml`) | Used for | Data it gives the app |
 |---|---|---|
 | `android.permission.INTERNET` (`android/app/src/main/AndroidManifest.xml`) | Connect to Firebase Auth, Cloud Firestore, and the Shelf REST service | Network responses from the app's own backend services |
-| `android.permission.CAMERA` *(not yet in manifest — planned for Final Submission)* | Scanning Equb invitation QR codes (`mobile_scanner`) | QR payload text only; no photos or video saved |
+| `android.permission.CAMERA` (`android:required="false"` for camera hardware) | Scanning Equb invitation QR codes (`mobile_scanner`) | Frames are processed on the device to read the QR payload text only; no photos or video are saved or uploaded |

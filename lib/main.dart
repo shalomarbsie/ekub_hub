@@ -34,8 +34,25 @@ Future<void> main() async {
 class EqubHubApp extends StatelessWidget {
   const EqubHubApp({super.key});
 
+  static const _brandSeed = Color(0xFF14533C);
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(title: 'Equb Hub', routerConfig: appRouter);
+    return MaterialApp.router(
+      title: 'Equb Hub',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: _brandSeed),
+        useMaterial3: true,
+      ),
+      darkTheme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _brandSeed,
+          brightness: Brightness.dark,
+        ),
+        useMaterial3: true,
+      ),
+      themeMode: ThemeMode.system,
+      routerConfig: appRouter,
+    );
   }
 }

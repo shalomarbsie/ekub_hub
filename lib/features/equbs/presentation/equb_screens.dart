@@ -302,27 +302,60 @@ class _CachedBannerCard extends StatelessWidget {
     return Card(
       key: const Key('cached-snapshot-banner'),
       color: theme.colorScheme.tertiaryContainer,
-      child: ListTile(
-        leading: Icon(
-          Icons.offline_pin_outlined,
-          color: theme.colorScheme.onTertiaryContainer,
-        ),
-        title: Text(
-          'Cached snapshot',
-          style: theme.textTheme.titleSmall?.copyWith(
-            color: theme.colorScheme.onTertiaryContainer,
-          ),
-        ),
-        subtitle: Text(
-          subtitle,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onTertiaryContainer,
-          ),
-        ),
-        trailing: TextButton(
-          key: const Key('cached-refresh-button'),
-          onPressed: onRefresh,
-          child: const Text('Refresh'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            MergeSemantics(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.offline_pin_outlined,
+                      color: theme.colorScheme.onTertiaryContainer,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Cached snapshot',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: theme.colorScheme.onTertiaryContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onTertiaryContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton(
+                key: const Key('cached-refresh-button'),
+                onPressed: onRefresh,
+                child: Text(
+                  'Refresh',
+                  style: TextStyle(
+                    color: theme.colorScheme.onTertiaryContainer,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
