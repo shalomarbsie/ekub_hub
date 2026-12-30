@@ -424,5 +424,36 @@ void main() {
       expect(offlineResp.statusCode, 503);
       expect((await readJson(offlineResp))['error'], 'ai_unavailable');
     });
+
+    test('returns 503 store_error instead of 500 when Firestore is unreachable', () async {
+      final unreachableStore = FirestoreRestDataStore(
+        projectId: 'ekub-hub-ab37a',
+        emulatorHost: '127.0.0.1:8081',
+        client: MockClient(
+          (_) async => throw const SocketException('Connection refused'),
+        ),
+      );
+      final handler = createPayoutHandler(
+        PayoutService(unreachableStore),
+        allowDevUserHeader: true,
+        aiSummaryService: ServerAiSummaryService(
+          store: unreachableStore,
+          geminiClient: HttpGeminiClient(apiKey: 'k'),
+        ),
+      );
+
+      final resp = await handler(
+        makeReq(
+          'POST',
+          '/equbs/equb-merchant/ai-summary',
+          headers: {'x-user-id': 'u-member'},
+          body: validPayload,
+        ),
+      );
+      expect(resp.statusCode, 503);
+      final body = await readJson(resp);
+      expect(body['error'], 'store_error');
+      expect(body['message'], contains('Unable to reach the database'));
+    });
   });
 }
