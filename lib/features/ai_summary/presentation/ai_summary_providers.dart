@@ -73,6 +73,14 @@ class AiSummaryController extends Notifier<AiSummaryUiState> {
         errorKind: error.kind,
         errorMessage: error.message,
       );
+    } on PayoutValidationException catch (error) {
+      if (!ref.mounted) {
+        return;
+      }
+      state = AiSummaryUiState(
+        errorKind: AiSummaryFailureKind.unavailable,
+        errorMessage: error.message,
+      );
     } on PayoutServiceException catch (error) {
       if (!ref.mounted) {
         return;

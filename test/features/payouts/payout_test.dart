@@ -484,6 +484,50 @@ void main() {
         expect(find.text('Ready for draw'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'surfaces clear session-expired message when auth token refresh fails',
+      (tester) async {
+        final fakeRepo = _FakeRestPayoutRepository();
+        final container = ProviderContainer.test(
+          overrides: [
+            useRestPayoutsProvider.overrideWithValue(true),
+            payoutRepositoryProvider.overrideWithValue(fakeRepo),
+            payoutAuthTokenGetterProvider.overrideWithValue(
+              () async => throw const PayoutValidationException(
+                'Your sign-in session expired. Please sign out and sign in again.',
+              ),
+            ),
+          ],
+        );
+        container
+            .read(sessionProvider.notifier)
+            .signInAsDemo(DemoIds.organizerUserId);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: PayoutDrawScreen(
+                  equbId: DemoIds.merchantEqubId,
+                  roundId: DemoIds.merchantRoundId,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'Your sign-in session expired. Please sign out and sign in again.',
+          ),
+          findsOneWidget,
+        );
+        expect(fakeRepo.fetchReadinessCalls, 0);
+      },
+    );
   });
 }
 
