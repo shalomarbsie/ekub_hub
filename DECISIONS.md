@@ -132,3 +132,14 @@ The live adapters map Firebase values to domain models. Tests can supply fakes t
 Use the team’s agreed Firebase project ID for both emulators and the app. Auth runs on **9099**, Firestore on **8081**, and the Emulator UI on **4000**. Shalom provides the two test accounts and startup instructions. Nebiyu seeds Merchant Equb with an open round and memberships using those accounts’ actual emulator UIDs.
 
 Start with the organizer’s declaration approved and the member’s unsubmitted. The shared test is **member signs in and submits → organizer signs in and approves → member signs in and sees the approved roster status**. Also verify that a regular member cannot approve a declaration or read another member’s declaration note.
+
+---
+
+## Final Submission — Hosted Shelf, AI Proxy, Camera QR & Flavours
+
+**Status:** Implemented (PR #16, PR #17, PR #18, PR #19)
+
+- **Android build flavours (`development` vs `production`):** `development` (`com.ekubhub.app.dev`, **Ekub Hub Dev**) points at local Auth (`9099`), Firestore (`8081`), and Shelf (`http://10.0.2.2:8080`). `production` (`com.ekubhub.app`, **Ekub Hub**) points at live Firebase (`ekub-hub-ab37a`) and requires an explicit HTTPS `SHELF_BASE_URL` (`https://ekub-hub-shelf.onrender.com`).
+- **Production Shelf token verification:** Deployed via `server/Dockerfile` and `render.yaml` on Render. In production mode, `FirebaseRestTokenVerifier` verifies Bearer ID tokens against Google Firebase Auth's `accounts:lookup` endpoint (`FIREBASE_WEB_API_KEY` server-only) and rejects `X-User-Id` shortcuts, which remain restricted to local emulator and test modes.
+- **AI Rules & Schedule Assistant:** Exposed behind `AiSummaryService` (`RestAiSummaryService` / `FakeAiSummaryService`) and `POST /equbs/{equbId}/ai-summary` on Shelf. The client asks for explicit user consent before sending only allowlisted group rules and round schedule fields (no member PII); Shelf proxies requests to Google's Gemini API (`gemini-3.5-flash-lite`) using a server-only `GEMINI_API_KEY` and enforces a strict PII rejection check (`400 pii_not_allowed`).
+- **Camera QR scanner & permissions:** Real scanning (`mobile_scanner` + `permission_handler`) sits behind `QrScannerService` and `CameraPermissionClient` so tests run without camera hardware and all permission outcomes (`granted`, `denied`, `permanentlyDenied`, `unavailable`) keep manual invite-code entry working.
