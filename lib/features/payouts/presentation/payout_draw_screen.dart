@@ -83,12 +83,17 @@ class _PayoutDrawScreenState extends ConsumerState<PayoutDrawScreen> {
       );
     }
 
+    final useRest = ref.watch(useRestPayoutsProvider);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _ScreenHeader(
           title: 'Payout & draw',
           subtitle: '${equb.title} · Round ${round.periodNumber}',
+          onRefresh: useRest
+              ? () => ref.invalidate(payoutReadinessRemoteProvider(_key))
+              : null,
         ),
         Expanded(
           child: readinessAsync.when(
@@ -392,10 +397,15 @@ class _RetryableErrorCard extends StatelessWidget {
 }
 
 class _ScreenHeader extends StatelessWidget {
-  const _ScreenHeader({required this.title, required this.subtitle});
+  const _ScreenHeader({
+    required this.title,
+    required this.subtitle,
+    this.onRefresh,
+  });
 
   final String title;
   final String subtitle;
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -433,6 +443,13 @@ class _ScreenHeader extends StatelessWidget {
                   ],
                 ),
               ),
+              if (onRefresh != null)
+                IconButton(
+                  key: const ValueKey('payout-refresh-button'),
+                  tooltip: 'Refresh readiness',
+                  onPressed: onRefresh,
+                  icon: const Icon(Icons.refresh),
+                ),
             ],
           ),
         ),

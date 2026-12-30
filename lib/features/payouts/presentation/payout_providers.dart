@@ -195,8 +195,8 @@ final payoutReadinessRemoteProvider = FutureProvider.autoDispose
       );
     }, retry: (_, _) => null);
 
-final payoutReadinessAsyncProvider =
-    Provider.family<AsyncValue<PayoutReadiness?>, EqubRoundKey>((ref, key) {
+final payoutReadinessAsyncProvider = Provider.autoDispose
+    .family<AsyncValue<PayoutReadiness?>, EqubRoundKey>((ref, key) {
       if (ref.watch(useRestPayoutsProvider)) {
         return ref.watch(payoutReadinessRemoteProvider(key));
       }
