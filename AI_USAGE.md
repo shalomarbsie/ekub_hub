@@ -40,7 +40,7 @@ I decided which data each service should own before asking for help. Firebase Au
 |---|---|---|---|
 | Shalom Arbsie | `README.md`, `DECISIONS.md`, `lib/main.dart`, `firebase.json`, `firestore.rules` (profile rules), `lib/features/auth/domain/auth_repository.dart`, `lib/features/auth/domain/profile_repository.dart`, `lib/features/auth/data/firebase_auth_repository.dart`, `lib/features/auth/data/firestore_profile_repository.dart`, `lib/features/auth/presentation/firebase_auth_screen.dart`, `lib/features/auth/presentation/providers/auth_session_provider.dart`, `test/features/auth/firebase_session_test.dart` | yes | Shalom Arbsie |
 
-Date: 12/22/2026
+Date: 12/30/2026
 
 ---
 
@@ -76,7 +76,7 @@ In [PR #12](https://github.com/shalomarbsie/ekub_hub/pull/12) (`feat/m2-firestor
 |---|---|---|---|
 | Nebiyu Amare | `firestore.rules`, `firestore_equb_repository.dart`, `firestore_contribution_repository.dart`, `equb_repository.dart`, `contribution_repository.dart`, `equb_providers.dart`, `contribution_providers.dart`, `equb_screens.dart`, `test/features/equbs/firestore_equb_contribution_flow_test.dart` | yes | Nebiyu Amare |
 
-Date: 12/22/2026
+Date: 12/30/2026
 
 ---
 
@@ -84,11 +84,13 @@ Date: 12/22/2026
 
 In [PR #14](https://github.com/shalomarbsie/ekub_hub/pull/14) (`feat/m2-drift-equb-cache`), I added account-scoped Drift caching for Equb details, offline fallback and refresh handling in `EqubDetailsScreen`, and persistence/widget tests.
 
+For the final submission I authored [PR #19](https://github.com/shalomarbsie/ekub_hub/pull/19) (`feat/final-qr-and-accessibility`): the real camera QR scanner behind the existing `QrScannerService` interface, handling for every camera-permission outcome (granted, denied, permanently denied, unavailable) with manual invite-code fallback and an Open Settings action, the light/dark themes with accessibility fixes, and the automated accessibility/layout test suite. I also reviewed [PR #16](https://github.com/shalomarbsie/ekub_hub/pull/16) (release foundation, Android flavours, distinct application IDs, signing setup, GitHub Actions on Flutter 3.47.7) and integrated [PR #18](https://github.com/shalomarbsie/ekub_hub/pull/18)'s live Firestore invitations into my branch so scanned codes resolve real invitations.
+
 ### Tools used
 
 | Tool | Version / model | Used for |
 |---|---|---|
-| Google Antigravity | Gemini 4 Hydrogen (Medium) | Explaining Drift/Riverpod behavior, drafting boilerplate, and debugging tests. |
+| Google Antigravity | Gemini 4 Hydrogen (Medium) | Explaining Drift/Riverpod behavior, drafting the camera permission client, scanner service/UI, accessibility & layout tests, and resolving the PR #18 merge integration in `join_providers.dart`. |
 | Claude | Sonnet 5.6 | Reviewing offline fallback and error-handling edge cases. |
 
 ### What was generated and where
@@ -99,23 +101,27 @@ In [PR #14](https://github.com/shalomarbsie/ekub_hub/pull/14) (`feat/m2-drift-eq
 | `equb_cache_providers.dart` | Yonatan Azmir | 2 Review | Review feedback on combining live streams with Drift cache. | Added account-switch guards, skipped caching on status stream errors, and marked write signatures only after save succeeds. | Verified offline/online transitions in `offline_equb_details_test.dart`. |
 | `equb_screens.dart`, `equb_providers.dart` (`buildEqubAiSummary`) | Yonatan Azmir | 1 Explain only | Explanation of offline banner/empty states and sharing the summary helper. | Added `Cached snapshot` banner, empty/retry state, status stream invalidation on refresh, and disabled offline actions. | Ran `flutter analyze --fatal-infos`, `flutter test`, and tested on Android. |
 | `drift_local_equb_cache_repository_test.dart`, `offline_equb_details_test.dart` | Yonatan Azmir | 3 Draft and verify | Starter SQLite close/reopen and offline widget tests. | Aligned fake repositories and added `round: null` and status-error retry tests. | Ran `flutter analyze --fatal-infos` and `flutter test` (`54/54` passed). |
+| `camera_permission_client.dart`, `permission_handler_camera_client.dart`, `camera_qr_scanner_service.dart` | Yonatan Azmir | 3 Draft and verify | Draft permission-state mapping and scanner service skeleton. | Kept the scanner behind the `QrScannerService` interface, mapped all four permission outcomes to distinct results, and treated `MissingPluginException`/`PlatformException` as `unavailable` so tests without a camera never crash. | `test/features/invitations/camera_qr_scanner_service_test.dart` covers granted, denied, permanently denied, unavailable, and platform-exception paths. |
+| `qr_scanner_screen.dart`, `join_equb_screen.dart`, `join_providers.dart` | Yonatan Azmir | 2 Review | Review feedback on scanner screen wiring and permission messages. | Added Open Settings for permanently-denied, kept manual 6-character code entry working in every state, cleared stale scan status on resume, and resolved PR 18's live preview lookup (`previewByCodeAsync`) into the scan path without losing the manual-code error states. | `test/join_equb_screen_test.dart` and `test/join_controller_test.dart` (scan success, permission-denied without clearing the manual code, unavailable on scanner exception, invalid code, preview and join-request errors). |
+| `main.dart` (themes), `payout_draw_screen.dart`, `equb_screens.dart` (a11y fixes), `test/accessibility_and_layout_test.dart` | Yonatan Azmir | 3 Draft and verify | Starter light/dark `ThemeData` and tap-target/contrast/overflow test scaffolds. | Migrated banners to theme `ColorScheme` tokens, added `MergeSemantics`/`ExcludeSemantics` grouping, semantics labels for icon-only buttons and the draw progress indicator, and the disabled-draw hint text. | Automated suite passes tap-target, labelled-tap-target, and contrast guidelines in light and dark, plus zero overflow at 360 px and 900 px under 2.0x text scale. |
 
 ### Which tasks I did without an assistant first
 
-I defined the Drift cache scope (`accountId`, `equbId`, summary, round, roster) from `DECISIONS.md` before coding. I also handled the Git workflow, resolved the `pubspec.yaml` conflict with `main` (PR #13), and tested the offline restart flow on Android.
+I defined the Drift cache scope (`accountId`, `equbId`, summary, round, roster) from `DECISIONS.md` before coding. I also handled the Git workflow, resolved the `pubspec.yaml` conflict with `main` (PR #13), and tested the offline restart flow on Android. For the final phase I designed the permission-outcome state machine and the manual-fallback/Settings behavior from the assignment wording before asking any assistant to draft code, and I resolved the PR 18 merge conflicts myself.
 
 ### Problems found in AI output
 
 - **Wrong provider and import paths.** Initial code watched `contributionStatusesForRoundProvider` instead of `roundContributionStatusesStreamProvider` and used a wrong relative import in `equb_screens.dart` (caught by `flutter analyze`).
 - **Unsafe fallback on errors and account switches.** Early logic saved all-`Pending` data when the status stream errored and briefly showed the previous account's cache mid-switch (caught in tests and PR review).
+- **Scanner draft dropped the manual invite code on permission denial.** The first generated `scanInvite` overwrote `inviteCode` with an empty string on `permissionDenied`, deleting what the user had typed (caught by `scanInvite surfaces permissionDenied without clearing manual code`).
 
 ### Individual declaration
 
 | Name | I wrote or reviewed and can explain these files | I entered no passwords, keys or personal data into an AI tool (yes / no) | Signature |
 |---|---|---|---|
-| Yonatan Azmir | `local_equb_cache_repository.dart`, `local_equb_database.dart`, `drift_local_equb_cache_repository.dart`, `equb_cache_providers.dart`, `equb_screens.dart`, `drift_local_equb_cache_repository_test.dart`, `offline_equb_details_test.dart` | yes | Yonatan Azmir |
+| Yonatan Azmir | `local_equb_cache_repository.dart`, `local_equb_database.dart`, `drift_local_equb_cache_repository.dart`, `equb_cache_providers.dart`, `equb_screens.dart`, `drift_local_equb_cache_repository_test.dart`, `offline_equb_details_test.dart`, `qr_scanner_service.dart`, `camera_permission_client.dart`, `permission_handler_camera_client.dart`, `camera_qr_scanner_service.dart`, `qr_scanner_screen.dart`, `join_equb_screen.dart`, `join_providers.dart`, `lib/main.dart`, `payout_draw_screen.dart`, `ACCESSIBILITY.md`, `PRIVACY.md`, `test/accessibility_and_layout_test.dart`, `test/features/invitations/camera_qr_scanner_service_test.dart` | yes | Yonatan Azmir |
 
-Date: 12/22/2026
+Date: 12/30/2026
 
 ---
 
